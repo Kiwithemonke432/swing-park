@@ -238,11 +238,51 @@ build = lobby;
   build.group.add(floor);
   build.boxes.push({ min: new THREE.Vector3(-20, -5, -20), max: new THREE.Vector3(20, 0, 20) });
 
-  // Low rails around the edge
-  addBox(0, 0.6, -20, 40.5, 1.2, 0.5, 0x4e8ed6);
-  addBox(0, 0.6, 20, 40.5, 1.2, 0.5, 0x4e8ed6);
-  addBox(-20, 0.6, 0, 0.5, 1.2, 40.5, 0x4e8ed6);
-  addBox(20, 0.6, 0, 0.5, 1.2, 40.5, 0x4e8ed6);
+  // Walls and roof (solid, so you cannot leave the room)
+  addBox(0, 4, -20, 41, 8, 0.5, 0x56648c);
+  addBox(0, 4, 20, 41, 8, 0.5, 0x56648c);
+  addBox(-20, 4, 0, 0.5, 8, 41, 0x56648c);
+  addBox(20, 4, 0, 0.5, 8, 41, 0x56648c);
+  addBox(0, 8.25, 0, 41, 0.5, 41, 0x7886ad);
+
+  // Light strips along the ceiling
+  const stripMat = new THREE.MeshBasicMaterial({ color: 0xdff1ff });
+  for (const sz of [-12, -4, 4, 12]) {
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(34, 0.06, 0.5), stripMat);
+    strip.position.set(0, 7.96, sz);
+    build.group.add(strip);
+  }
+
+  // Big club sign: a kiwi slice and the club name, on the back wall and the front wall
+  const kc = document.createElement('canvas');
+  kc.width = 2048; kc.height = 512;
+  const kg = kc.getContext('2d');
+  kg.fillStyle = '#141a2b'; kg.fillRect(0, 0, 2048, 512);
+  kg.strokeStyle = '#8bd35f'; kg.lineWidth = 14; kg.strokeRect(24, 24, 2000, 464);
+  const kx = 330, ky = 256, TAU = Math.PI * 2;
+  kg.fillStyle = '#7a5a3a'; kg.beginPath(); kg.arc(kx, ky, 170, 0, TAU); kg.fill();
+  kg.fillStyle = '#6fb843'; kg.beginPath(); kg.arc(kx, ky, 150, 0, TAU); kg.fill();
+  kg.fillStyle = '#e9f5c9'; kg.beginPath(); kg.arc(kx, ky, 46, 0, TAU); kg.fill();
+  kg.fillStyle = '#111111';
+  for (let i = 0; i < 20; i++) {
+    const a = (i / 20) * TAU;
+    kg.beginPath();
+    kg.ellipse(kx + Math.cos(a) * 92, ky + Math.sin(a) * 92, 11, 5, a, 0, TAU);
+    kg.fill();
+  }
+  kg.fillStyle = '#f2f6e8'; kg.font = 'bold 230px sans-serif';
+  kg.textAlign = 'left'; kg.textBaseline = 'middle';
+  kg.fillText('Kiwis Club', 590, 270, 1400);
+  const kTex = new THREE.CanvasTexture(kc);
+  kTex.colorSpace = THREE.SRGBColorSpace;
+  const kMat = new THREE.MeshBasicMaterial({ map: kTex });
+  const backSign = new THREE.Mesh(new THREE.PlaneGeometry(16, 4), kMat);
+  backSign.position.set(0, 5.1, -19.7);
+  build.group.add(backSign);
+  const frontSign = new THREE.Mesh(new THREE.PlaneGeometry(16, 4), kMat);
+  frontSign.position.set(0, 5.1, 19.7);
+  frontSign.rotation.y = Math.PI;
+  build.group.add(frontSign);
 
   // Mirror: the gorilla behind the glass copies your moves
   addBox(-1.7, 1.3, MIRROR_Z, 0.15, 2.6, 0.15, 0x4e8ed6);
