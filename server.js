@@ -27,8 +27,11 @@ const server = http.createServer((req, res) => {
         res.end('Game page missing');
         return;
       }
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
-      res.end(data);
+      // Some phones swap normal spaces for look-alike non-breaking spaces when text is
+      // copied and pasted. Browsers read those as errors, so turn them back into spaces.
+      const page = data.toString('utf8').replace(/\u00a0/g, '\x20');
+      res.writeHead(200, { 'Content-Type': 'text/html;\x20charset=utf-8', 'Cache-Control': 'no-cache' });
+      res.end(page);
     });
     return;
   }
@@ -43,7 +46,7 @@ let nextId = 1;
 const AREAS = new Set(['lobby', 'park', 'onlyup']);
 
 function cleanText(v, max, fallback) {
-  const t = String(v == null ? '' : v).replace(/[^\p{L}\p{N} _-]/gu, '').trim().slice(0, max);
+  const t = String(v == null ? '' : v).replace(/[^\p{L}\p{N}\x20_-]/gu, '').trim().slice(0, max);
   return t || fallback;
 }
 
@@ -90,7 +93,7 @@ wss.on('connection', (ws) => {
     if (!msg || typeof msg !== 'object') return;
 
     if (msg.t === 'join' && !me) {
-      const code = cleanText(msg.room, 20, 'friends').toLowerCase().replace(/ /g, '-');
+      const code = cleanText(msg.room, 20, 'friends').toLowerCase().replace(/\x20/g, '-');
       let r = rooms.get(code);
       if (!r) {
         if (rooms.size >= MAX_ROOMS) { send(ws, { t: 'full', why: 'server' }); ws.close(); return; }
