@@ -1,0 +1,1194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Swing Park</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #12151c; color: #eef1f6; font-family: system-ui, -apple-system, Segoe UI, sans-serif; }
+  canvas { display: block; }
+  #intro { position: fixed; left: 16px; top: 16px; max-width: min(360px, calc(100vw - 32px)); padding: 14px 16px; background: rgba(18, 21, 28, 0.8); border-radius: 10px; line-height: 1.45; font-size: 14px; }
+  #intro h1 { margin: 0 0 6px; font-size: 20px; }
+  #intro p { margin: 6px 0; }
+  #status { opacity: 0.8; }
+  #intro { max-height: calc(100% - 32px - env(safe-area-inset-top, 0px)); overflow-y: auto; box-sizing: border-box; }
+  #mp { display: grid; gap: 8px; margin: 10px 0 4px; }
+  #mp label { display: grid; gap: 3px; font-size: 12px; opacity: 0.85; }
+  #mp input { font: inherit; font-size: 16px; padding: 7px 9px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.25); background: rgba(255, 255, 255, 0.08); color: inherit; min-width: 0; }
+  #mp button { font: inherit; padding: 8px 12px; border-radius: 6px; border: 0; background: #5fb49c; color: #10151d; font-weight: 600; cursor: pointer; }
+  #mp input:focus-visible, #mp button:focus-visible, .chip:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  #net { opacity: 0.9; margin: 4px 0 0; }
+  #chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 4px; }
+  .chip { width: 30px; height: 30px; padding: 0; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.35); cursor: pointer; }
+  .chip[aria-pressed="true"] { border-color: #fff; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35); }
+</style>
+</head>
+<body>
+<div id="intro">
+  <h1>Swing Park</h1>
+  <p>Reach down and push against the ground and walls to move. Push both hands down, then let go to launch yourself.</p>
+  <p>You start in the lobby. Fly into a glowing portal to pick a game.</p>
+  <p>Look down to see your body. The gorilla in the mirror copies you.</p>
+  <p>Poke a block on the color computer next to you to change your fur, or pick one here:</p>
+  <div id="chips"></div>
+  <form id="mp" autocomplete="off">
+    <label for="name">Your name<input id="name" maxlength="12" autocomplete="off"></label>
+    <label for="room">Room code (friends use the same one)<input id="room" maxlength="20" autocomplete="off"></label>
+    <button id="join" type="submit">Join room</button>
+  </form>
+  <p id="net">Multiplayer: starting...</p>
+  <p id="status">Checking for VR...</p>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { VRButton } from 'three/addons/webxr/VRButton.js';
+
+/* ---------- Tuning ---------- */
+const REACH = 1.8;          // how far your virtual arms extend past your real ones (1 = real size)
+const GRAVITY = 9.8;        // m/s^2
+const MAX_SPEED = 14;       // m/s cap on launch speed
+const LAUNCH_BOOST = 1.1;   // multiplier on the speed you release with
+const BODY_RADIUS = 0.5;    // body sphere that collides with the world
+const BODY_DROP = 0.7;      // body sphere sits this far below your head
+const HAND_RADIUS = 0.13;   // hand collision sphere
+const SAMPLES = 6;          // frames averaged to get launch speed
+
+/* ---------- Renderer, scene, rig ---------- */
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.xr.enabled = true;
+document.body.appendChild(renderer.domElement);
+document.body.appendChild(VRButton.createButton(renderer));
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9ec9e8);
+scene.fog = new THREE.Fog(0x9ec9e8, 30, 120);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x6a7a5a, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+sun.position.set(20, 40, 10);
+scene.add(sun);
+
+const rig = new THREE.Group();          // moving this moves the player
+scene.add(rig);
+const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 300);
+camera.position.set(0, 1.6, 0);
+rig.add(camera);
+
+/* ---------- World ---------- */
+let boxes = [];                          // collision boxes of the area you are in
+const areas = {};
+let build = null;                        // the area that addBox() and the builders add to
+function makeArea(id, spawn, sky) {
+  const group = new THREE.Group();
+  group.visible = false;
+  scene.add(group);
+  areas[id] = { id, group, boxes: [], portals: [], movers: [], prize: null, spawn, sky };
+  return areas[id];
+}
+const materials = new Map();
+function material(color) {
+  if (!materials.has(color)) materials.set(color, new THREE.MeshLambertMaterial({ color }));
+  return materials.get(color);
+}
+function addBox(x, y, z, w, h, d, color) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material(color));
+  mesh.position.set(x, y, z);
+  build.group.add(mesh);
+  const box = {
+    min: new THREE.Vector3(x - w / 2, y - h / 2, z - d / 2),
+    max: new THREE.Vector3(x + w / 2, y + h / 2, z + d / 2),
+  };
+  build.boxes.push(box);
+  return { mesh, box, size: new THREE.Vector3(w, h, d) };
+}
+
+// Game modes. To add one: add an entry here, build its area with makeArea(),
+// and set `area` to that area's id. Entries with area: null show as "Coming soon".
+const MODES = [
+  { name: 'SWING PARK', sub: 'Free play', color: 0x5fb49c, area: 'park' },
+  { name: 'ONLY UP', sub: 'Reach the top', color: 0xb07cc6, area: 'onlyup' },
+  { name: 'TAG', sub: 'Coming soon', color: 0xe8785a, area: null },
+  { name: 'RACE', sub: 'Coming soon', color: 0xf2c14e, area: null },
+];
+
+function labelTexture(title, sub, css) {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 160;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(14, 20, 32, 0.85)'; g.fillRect(0, 0, 512, 160);
+  g.textAlign = 'center';
+  g.fillStyle = css; g.font = 'bold 56px sans-serif'; g.fillText(title, 256, 78);
+  g.fillStyle = '#c5cedb'; g.font = '32px sans-serif'; g.fillText(sub, 256, 126);
+  return new THREE.CanvasTexture(c);
+}
+
+// A ring you fly through. target = id of the area it leads to, or null for a closed door.
+function addPortal(x, z, rotY, title, sub, hex, target, y = 0) {
+  const ready = !!target;
+  const col = ready ? hex : 0x6b7385;
+  const css = '#' + col.toString(16).padStart(6, '0');
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+  g.rotation.y = rotY;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.09, 12, 40), new THREE.MeshBasicMaterial({ color: col }));
+  ring.position.y = 1.4;
+  g.add(ring);
+  const disc = new THREE.Mesh(
+    new THREE.CircleGeometry(1.05, 36),
+    new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: ready ? 0.35 : 0.12, side: THREE.DoubleSide, depthWrite: false })
+  );
+  disc.position.y = 1.4;
+  g.add(disc);
+  const label = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.4, 0.75),
+    new THREE.MeshBasicMaterial({ map: labelTexture(title, sub, css), transparent: true })
+  );
+  label.position.y = 3.05;
+  g.add(label);
+  build.group.add(g);
+  build.portals.push({ target, center: new THREE.Vector3(x, y + 1.4, z), radius: 1.0 });
+}
+
+const park = makeArea('park', new THREE.Vector3(0, 0, 0), 0x9ec9e8);
+build = park;
+
+// Ground (checker texture, collider top at y = 0)
+{
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#7fae6a'; g.fillRect(0, 0, 128, 128);
+  g.fillStyle = '#74a361'; g.fillRect(0, 0, 64, 64); g.fillRect(64, 64, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(100, 100);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshLambertMaterial({ map: tex }));
+  ground.rotation.x = -Math.PI / 2;
+  build.group.add(ground);
+  build.boxes.push({ min: new THREE.Vector3(-100, -5, -100), max: new THREE.Vector3(100, 0, 100) });
+}
+
+const palette = [0xe8785a, 0xf2c14e, 0x5fb49c, 0x4e8ed6, 0xb07cc6, 0xe39ab5];
+
+// Staircase of blocks to leap up
+for (let i = 0; i < 6; i++) {
+  const h = (i + 1) * 0.9;
+  addBox(-5, h / 2, -7 - i * 2.2, 3, h, 2, palette[i % palette.length]);
+}
+
+// Tower with ledges
+addBox(14, 6, -14, 3, 12, 3, 0x4e8ed6);
+addBox(16.2, 3, -14, 1.6, 0.4, 3, 0xf2c14e);
+addBox(11.8, 6, -14, 1.6, 0.4, 3, 0xe8785a);
+addBox(16.2, 9, -14, 1.6, 0.4, 3, 0x5fb49c);
+addBox(14, 12.2, -14, 6, 0.4, 6, 0xb07cc6);
+
+// Rising floating platforms in a ring
+for (let i = 0; i < 10; i++) {
+  const a = i * 0.62;
+  addBox(-12 + Math.cos(a) * 9, 2 + i * 0.9, 14 + Math.sin(a) * 9, 3, 0.4, 3, palette[i % palette.length]);
+}
+
+// Long wall for wall pushing
+addBox(0, 2, 9, 20, 4, 0.6, 0xe39ab5);
+
+// Pillar forest
+{
+  let seed = 7;
+  const rand = () => {
+    seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let i = 0; i < 40; i++) {
+    const h = 2 + rand() * 5;
+    addBox(-40 + rand() * 80, h / 2, -50 + rand() * 32, 1, h, 1, palette[Math.floor(rand() * palette.length)]);
+  }
+}
+
+// Way back to the lobby
+addPortal(5, -1.5, -1.28, 'LOBBY', 'Back to the hub', 0x4e8ed6, 'lobby');
+
+/* ---------- Lobby ---------- */
+const MIRROR_Z = -2.5;
+const lobby = makeArea('lobby', new THREE.Vector3(0, 0, 0), 0x2b3552);
+build = lobby;
+{
+  // Floor
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#3a4766'; g.fillRect(0, 0, 128, 128);
+  g.fillStyle = '#334060'; g.fillRect(0, 0, 64, 64); g.fillRect(64, 64, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(40, 40);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshLambertMaterial({ map: tex }));
+  floor.rotation.x = -Math.PI / 2;
+  build.group.add(floor);
+  build.boxes.push({ min: new THREE.Vector3(-20, -5, -20), max: new THREE.Vector3(20, 0, 20) });
+
+  // Low rails around the edge
+  addBox(0, 0.6, -20, 40.5, 1.2, 0.5, 0x4e8ed6);
+  addBox(0, 0.6, 20, 40.5, 1.2, 0.5, 0x4e8ed6);
+  addBox(-20, 0.6, 0, 0.5, 1.2, 40.5, 0x4e8ed6);
+  addBox(20, 0.6, 0, 0.5, 1.2, 40.5, 0x4e8ed6);
+
+  // Mirror: the gorilla behind the glass copies your moves
+  addBox(-1.7, 1.3, MIRROR_Z, 0.15, 2.6, 0.15, 0x4e8ed6);
+  addBox(1.7, 1.3, MIRROR_Z, 0.15, 2.6, 0.15, 0x4e8ed6);
+  addBox(0, 2.65, MIRROR_Z, 3.55, 0.15, 0.15, 0x4e8ed6);
+  const glass = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.3, 2.5),
+    new THREE.MeshBasicMaterial({ color: 0x9fd3ff, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false })
+  );
+  glass.position.set(0, 1.3, MIRROR_Z);
+  build.group.add(glass);
+
+  // Welcome sign
+  const sc = document.createElement('canvas');
+  sc.width = 512; sc.height = 256;
+  const sg2 = sc.getContext('2d');
+  sg2.fillStyle = '#1b2230'; sg2.fillRect(0, 0, 512, 256);
+  sg2.fillStyle = '#f2c14e'; sg2.font = 'bold 56px sans-serif'; sg2.textAlign = 'center';
+  sg2.fillText('LOBBY', 256, 90);
+  sg2.fillStyle = '#eef1f6'; sg2.font = '28px sans-serif';
+  sg2.fillText('Fly into a portal', 256, 150);
+  sg2.fillText('to pick a game', 256, 190);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(2, 1), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sc) }));
+  sign.position.set(2.8, 1.8, -1.8);
+  sign.rotation.y = -1.0;
+  build.group.add(sign);
+
+  // One portal per game mode, behind the mirror
+  MODES.forEach((m, i) => addPortal((i - (MODES.length - 1) / 2) * 7, -11, 0, m.name, m.sub, m.color, m.area));
+}
+
+/* ---------- Only Up ---------- */
+const onlyUp = makeArea('onlyup', new THREE.Vector3(0, 0, 0), 0xf2c9a0);
+build = onlyUp;
+let runStart = null;       // when you last left the ground (for the timer)
+let moverTime = 0;
+let msgTimer = 0;
+
+// Floating message that follows your head
+const msgCanvas = document.createElement('canvas');
+msgCanvas.width = 512; msgCanvas.height = 192;
+const mg = msgCanvas.getContext('2d');
+const msgTex = new THREE.CanvasTexture(msgCanvas);
+const msgMesh = new THREE.Mesh(
+  new THREE.PlaneGeometry(1.0, 0.375),
+  new THREE.MeshBasicMaterial({ map: msgTex, transparent: true, depthTest: false })
+);
+msgMesh.position.set(0, -0.1, -1.2);
+msgMesh.renderOrder = 999;
+msgMesh.visible = false;
+camera.add(msgMesh);
+
+function showMessage(title, sub) {
+  mg.fillStyle = 'rgba(14, 20, 32, 0.9)'; mg.fillRect(0, 0, 512, 192);
+  mg.textAlign = 'center';
+  mg.fillStyle = '#f2c14e'; mg.font = 'bold 40px sans-serif'; mg.fillText(title, 256, 90);
+  mg.fillStyle = '#eef1f6'; mg.font = '34px sans-serif'; mg.fillText(sub, 256, 145);
+  msgTex.needsUpdate = true;
+  msgMesh.visible = true;
+  msgTimer = 6;
+}
+
+// Confetti
+const bursts = [];
+const burstGeo = new THREE.BoxGeometry(0.08, 0.08, 0.08);
+const burstMats = palette.map((c) => new THREE.MeshBasicMaterial({ color: c }));
+function burst(p) {
+  for (let i = 0; i < 40; i++) {
+    const m = new THREE.Mesh(burstGeo, burstMats[i % burstMats.length]);
+    m.position.copy(p);
+    scene.add(m);
+    bursts.push({ mesh: m, vel: new THREE.Vector3((Math.random() - 0.5) * 6, 2 + Math.random() * 5, (Math.random() - 0.5) * 6), life: 2 });
+  }
+}
+function updateBursts(dt) {
+  for (let i = bursts.length - 1; i >= 0; i--) {
+    const b = bursts[i];
+    b.life -= dt;
+    if (b.life <= 0) { scene.remove(b.mesh); bursts.splice(i, 1); continue; }
+    b.vel.y -= 9.8 * dt * 0.5;
+    b.mesh.position.addScaledVector(b.vel, dt);
+  }
+}
+
+// Moving platforms slide back and forth along an axis.
+function updateMover(m, t) {
+  const off = m.amp * Math.sin(t * m.speed + m.phase);
+  const nx = m.base.x + m.axis.x * off, ny = m.base.y + m.axis.y * off, nz = m.base.z + m.axis.z * off;
+  m.delta.set(nx - m.mesh.position.x, ny - m.mesh.position.y, nz - m.mesh.position.z);
+  m.mesh.position.set(nx, ny, nz);
+  m.box.min.set(nx - m.size.x / 2, ny - m.size.y / 2, nz - m.size.z / 2);
+  m.box.max.set(nx + m.size.x / 2, ny + m.size.y / 2, nz + m.size.z / 2);
+}
+
+{
+  // Sandy ground
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#d9b98a'; g.fillRect(0, 0, 128, 128);
+  g.fillStyle = '#cfae7e'; g.fillRect(0, 0, 64, 64); g.fillRect(64, 64, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(100, 100);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshLambertMaterial({ map: tex }));
+  ground.rotation.x = -Math.PI / 2;
+  build.group.add(ground);
+  build.boxes.push({ min: new THREE.Vector3(-100, -5, -100), max: new THREE.Vector3(100, 0, 100) });
+
+  // Sign at the start
+  const sc = document.createElement('canvas');
+  sc.width = 512; sc.height = 256;
+  const sx = sc.getContext('2d');
+  sx.fillStyle = '#1b2230'; sx.fillRect(0, 0, 512, 256);
+  sx.fillStyle = '#b07cc6'; sx.font = 'bold 56px sans-serif'; sx.textAlign = 'center';
+  sx.fillText('ONLY UP', 256, 90);
+  sx.fillStyle = '#eef1f6'; sx.font = '28px sans-serif';
+  sx.fillText('Climb to the golden trophy', 256, 150);
+  sx.fillText('Fall and you climb again', 256, 190);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(2, 1), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sc) }));
+  sign.position.set(-2.8, 1.8, -1.8);
+  sign.rotation.y = 1.0;
+  build.group.add(sign);
+
+  // Way back to the lobby
+  addPortal(4.5, -1, -1.3, 'LOBBY', 'Back to the hub', 0x4e8ed6, 'lobby');
+
+  // The course: a spiral of floating platforms that gets harder as it climbs.
+  const CX = 0, CZ = -20, R = 13, N = 30;
+  let ang = Math.PI / 2, y = 0.9;
+  const hue = new THREE.Color();
+  for (let i = 0; i < N; i++) {
+    const t = i / (N - 1);
+    if (i > 0) {
+      const d = 4.4 + 1.2 * t;                       // spacing between platform centres
+      ang += 2 * Math.asin(Math.min(1, d / (2 * R)));
+      y += 1.1 + 0.9 * t;                            // each step up gets taller
+    }
+    const x = CX + Math.cos(ang) * R, z = CZ + Math.sin(ang) * R;
+    const rest = i > 0 && i % 6 === 0;               // big platform to catch your breath
+    const moving = i === 9 || i === 16 || i === 23;
+    const w = 4 - 1.8 * t;                           // platforms shrink with height
+    let sxz = w, szz = w, th = 0.8;
+    if (rest) { sxz = szz = 5; th = 0.6; }
+    else if (moving) { sxz = szz = 2.8; th = 0.5; }
+    else if (i % 4 === 1) th = 1.6;                  // chunky block
+    else if (i % 4 === 2) { sxz = w * 1.6; szz = w * 0.7; }  // narrow bar
+    else if (i % 4 === 3) th = 0.35;                 // thin slab
+    const color = rest ? 0x5fb49c : hue.setHSL(0.02 + t * 0.8, 0.62, 0.6).getHex();
+    const p = addBox(x, y - th / 2, z, sxz, th, szz, color);
+    if (moving) {
+      build.movers.push({
+        mesh: p.mesh, box: p.box, size: p.size,
+        base: p.mesh.position.clone(),
+        axis: new THREE.Vector3(-Math.sin(ang), 0, Math.cos(ang)),
+        amp: 1.6, speed: 1.1, phase: i, delta: new THREE.Vector3(),
+      });
+    }
+  }
+
+  // Top platform, a way home, and the trophy
+  ang += 2 * Math.asin(5.2 / (2 * R));
+  y += 1.6;
+  const topX = CX + Math.cos(ang) * R, topZ = CZ + Math.sin(ang) * R;
+  addBox(topX, y - 0.4, topZ, 7, 0.8, 7, 0xf2c14e);
+  addPortal(topX + 2.7, topZ, -Math.PI / 2, 'LOBBY', 'Back to the hub', 0x4e8ed6, 'lobby', y);
+
+  const gold = new THREE.MeshLambertMaterial({ color: 0xffc83d, emissive: 0x7a5200 });
+  const trophy = new THREE.Group();
+  const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.12, 0.34, 20), gold);
+  cup.position.y = 0.45;
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.2, 10), gold);
+  stem.position.y = 0.18;
+  const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.08, 16), gold);
+  foot.position.y = 0.04;
+  const handleL = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.025, 8, 16), gold);
+  handleL.position.set(-0.27, 0.48, 0);
+  const handleR = handleL.clone();
+  handleR.position.x = 0.27;
+  trophy.add(cup, stem, foot, handleL, handleR);
+  trophy.scale.setScalar(1.8);
+  const baseY = y + 0.9;
+  trophy.position.set(topX, baseY, topZ);
+  build.group.add(trophy);
+
+  // A golden beam so you can see the top from the start
+  const beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.35, 0.35, 60, 16, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xffd35a, transparent: true, opacity: 0.25, side: THREE.DoubleSide, depthWrite: false })
+  );
+  beam.position.set(topX, y + 30, topZ);
+  build.group.add(beam);
+
+  build.prize = { group: trophy, baseY, pos: new THREE.Vector3(topX, baseY + 0.8, topZ), cooldown: 0 };
+}
+
+function win(pz) {
+  let sub = 'Nice climb!';
+  if (runStart !== null) {
+    const secs = Math.round((performance.now() - runStart) / 1000);
+    sub = 'Time ' + Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
+  }
+  showMessage('YOU REACHED THE TOP!', sub);
+  burst(pz.pos);
+  pulse(hands[0]);
+  pulse(hands[1]);
+  pz.cooldown = 10;
+}
+
+/* ---------- Character ---------- */
+const UP = new THREE.Vector3(0, 1, 0);
+const furMat = new THREE.MeshLambertMaterial({ color: 0x3d4350 });
+const furLightMat = new THREE.MeshLambertMaterial({ color: 0x5b6577 });
+const skinMat = new THREE.MeshLambertMaterial({ color: 0xd9b08c });
+const darkMat = new THREE.MeshBasicMaterial({ color: 0x14161b });
+const unitSphere = new THREE.SphereGeometry(1, 20, 14);
+const unitBox = new THREE.BoxGeometry(1, 1, 1);
+const unitCyl = new THREE.CylinderGeometry(1, 1, 1, 10);
+
+function part(geo, mat, parent, x, y, z, sx, sy, sz) {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  m.scale.set(sx, sy, sz);
+  parent.add(m);
+  return m;
+}
+
+// A low-poly gorilla: head, floating torso, long arms, big fists.
+function makeGorilla(fur = furMat, furLight = furLightMat) {
+  const head = new THREE.Group();            // the face points along +z
+  part(unitSphere, fur, head, 0, 0.02, 0, 0.15, 0.14, 0.15);        // skull
+  part(unitSphere, fur, head, 0, 0.12, -0.02, 0.09, 0.07, 0.12);    // crown
+  part(unitSphere, skinMat, head, 0, -0.02, 0.09, 0.1, 0.095, 0.06);   // face
+  part(unitSphere, skinMat, head, 0, -0.06, 0.13, 0.06, 0.04, 0.04);   // muzzle
+  part(unitBox, fur, head, 0, 0.055, 0.12, 0.22, 0.035, 0.05);      // brow
+  part(unitSphere, darkMat, head, 0.04, 0.025, 0.145, 0.018, 0.018, 0.018);
+  part(unitSphere, darkMat, head, -0.04, 0.025, 0.145, 0.018, 0.018, 0.018);
+  part(unitSphere, fur, head, 0.15, 0, 0, 0.03, 0.04, 0.02);        // ears
+  part(unitSphere, fur, head, -0.15, 0, 0, 0.03, 0.04, 0.02);
+  scene.add(head);
+
+  const torso = new THREE.Group();
+  part(unitSphere, fur, torso, 0, 0, 0, 0.3, 0.38, 0.22);           // chest
+  part(unitSphere, furLight, torso, 0, -0.06, 0.1, 0.2, 0.25, 0.14); // belly
+  part(unitSphere, fur, torso, 0.26, 0.2, 0, 0.12, 0.1, 0.12);      // shoulders
+  part(unitSphere, fur, torso, -0.26, 0.2, 0, 0.12, 0.1, 0.12);
+  scene.add(torso);
+
+  const arms = {}, fists = {};
+  for (const side of ['left', 'right']) {
+    arms[side] = part(unitCyl, fur, scene, 0, 0, 0, 0.055, 1, 0.055);
+    fists[side] = part(unitSphere, furLight, scene, 0, 0, 0, HAND_RADIUS, HAND_RADIUS, HAND_RADIUS);
+  }
+
+  let yaw = 0, ready = false;
+  const tmp = new THREE.Vector3(), shoulder = new THREE.Vector3();
+  const dir = new THREE.Vector3(), sideDir = new THREE.Vector3();
+
+  // headPos: world position of the head. fwd: direction the head faces.
+  // handPos / touching: per side, world position of each fist and whether it is pushing.
+  function update(headPos, fwd, handPos, touching, dt) {
+    if (Math.hypot(fwd.x, fwd.z) > 0.25) {
+      const target = Math.atan2(fwd.x, fwd.z);
+      const diff = Math.atan2(Math.sin(target - yaw), Math.cos(target - yaw));
+      yaw += ready ? diff * Math.min(1, dt * 8) : diff;
+      ready = true;
+    }
+    torso.rotation.y = yaw;
+    torso.position.set(headPos.x, headPos.y - 0.5, headPos.z);
+    head.position.copy(headPos);
+    head.lookAt(tmp.copy(headPos).add(fwd));
+    for (const side of ['left', 'right']) {
+      const s = side === 'left' ? 1 : -1;   // a character's left is its local +x
+      sideDir.set(Math.cos(yaw) * s, 0, -Math.sin(yaw) * s);
+      shoulder.copy(torso.position).addScaledVector(sideDir, 0.26);
+      shoulder.y += 0.2;
+      const p = handPos[side];
+      fists[side].position.copy(p);
+      fists[side].scale.setScalar(HAND_RADIUS * (touching[side] ? 1.25 : 1));
+      dir.copy(p).sub(shoulder);
+      const len = dir.length();
+      arms[side].position.copy(shoulder).addScaledVector(dir, 0.5);
+      arms[side].scale.set(0.055, Math.max(len, 0.001), 0.055);
+      arms[side].quaternion.setFromUnitVectors(UP, dir.normalize());
+    }
+  }
+
+  function setVisible(on, withHead = true) {
+    head.visible = on && withHead;
+    torso.visible = on;
+    for (const side of ['left', 'right']) arms[side].visible = fists[side].visible = on;
+  }
+
+  function remove() {
+    scene.remove(head, torso);
+    for (const side of ['left', 'right']) scene.remove(arms[side], fists[side]);
+  }
+
+  return { update, setVisible, remove };
+}
+
+const player = makeGorilla();   // your own body (its head stays hidden so it never blocks your view)
+const buddy = makeGorilla();    // the gorilla in the mirror
+
+/* ---------- Color computer ---------- */
+const COLORS = [
+  { name: 'Charcoal', hex: 0x3d4350 },
+  { name: 'Ember', hex: 0xd9542c },
+  { name: 'Sun', hex: 0xe8b330 },
+  { name: 'Moss', hex: 0x4f9d5b },
+  { name: 'Ocean', hex: 0x3b82c4 },
+  { name: 'Violet', hex: 0x8b5cc9 },
+  { name: 'Rose', hex: 0xd96a9a },
+  { name: 'Snow', hex: 0xd8dde6 },
+];
+const hexCss = (n) => '#' + n.toString(16).padStart(6, '0');
+const white = new THREE.Color(0xffffff);
+let colorIndex = 0;
+
+// A desk with a screen and a row of color blocks. Its front faces the spawn point.
+const consoleGroup = new THREE.Group();
+consoleGroup.position.set(-2.4, 0, -1.4);
+consoleGroup.rotation.y = 1.04;
+lobby.group.add(consoleGroup);
+part(unitBox, material(0x2a3140), consoleGroup, 0, 0.4, 0, 1.5, 0.8, 0.5);      // desk
+part(unitBox, material(0x1b2230), consoleGroup, 0, 1.3, -0.15, 1.5, 0.9, 0.1);  // screen frame
+
+const screenCanvas = document.createElement('canvas');
+screenCanvas.width = 512; screenCanvas.height = 290;
+const sg = screenCanvas.getContext('2d');
+const screenTex = new THREE.CanvasTexture(screenCanvas);
+const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.36, 0.77), new THREE.MeshBasicMaterial({ map: screenTex }));
+screen.position.set(0, 1.3, -0.095);
+consoleGroup.add(screen);
+
+const buttons = COLORS.map((c, k) => {
+  const b = new THREE.Mesh(unitBox, new THREE.MeshLambertMaterial({ color: c.hex }));
+  b.scale.set(0.12, 0.12, 0.12);
+  b.position.set(-0.56 + k * 0.16, 0.87, 0.08);
+  consoleGroup.add(b);
+  return b;
+});
+consoleGroup.updateMatrixWorld(true);
+const btnPos = buttons.map((b) => b.getWorldPosition(new THREE.Vector3()));
+
+// The same choices as round chips in the intro panel (works before you enter VR).
+const chipsEl = document.getElementById('chips');
+const chips = COLORS.map((c, k) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'chip';
+  b.title = c.name;
+  b.setAttribute('aria-label', c.name);
+  b.style.background = hexCss(c.hex);
+  b.addEventListener('click', () => selectColor(k));
+  chipsEl.appendChild(b);
+  return b;
+});
+
+function drawScreen() {
+  const c = COLORS[colorIndex];
+  sg.fillStyle = '#0e1420'; sg.fillRect(0, 0, 512, 290);
+  sg.textAlign = 'left';
+  sg.fillStyle = '#7fd1ae'; sg.font = 'bold 34px monospace';
+  sg.fillText('> COLOR COMPUTER', 24, 56);
+  sg.fillStyle = hexCss(c.hex); sg.fillRect(24, 90, 120, 120);
+  sg.fillStyle = '#eef1f6'; sg.font = 'bold 44px monospace';
+  sg.fillText(c.name, 170, 138);
+  sg.fillStyle = '#9aa6b8'; sg.font = '24px monospace';
+  sg.fillText('Your fur color', 170, 178);
+  sg.fillText('Poke a block below', 24, 255);
+  screenTex.needsUpdate = true;
+}
+
+function selectColor(i) {
+  colorIndex = i;
+  furMat.color.setHex(COLORS[i].hex);
+  furLightMat.color.copy(furMat.color).lerp(white, 0.22);
+  buttons.forEach((b, k) => {
+    b.scale.setScalar(k === i ? 0.16 : 0.12);
+    b.position.y = k === i ? 0.9 : 0.87;
+  });
+  chips.forEach((c, k) => c.setAttribute('aria-pressed', String(k === i)));
+  drawScreen();
+  try { localStorage.setItem('swing-park-color', String(i)); } catch (e) { /* remembering is optional */ }
+}
+
+// Called every frame for each tracked hand: a fist touching a block picks that color.
+function pokeConsole(h) {
+  if (current !== lobby) return;
+  let idx = -1, bestD = 0.2;
+  for (let k = 0; k < btnPos.length; k++) {
+    const d = h.world.distanceTo(btnPos[k]);
+    if (d < bestD) { bestD = d; idx = k; }
+  }
+  if (idx !== h.nearIdx) {
+    h.nearIdx = idx;
+    if (idx >= 0 && idx !== colorIndex) { selectColor(idx); pulse(h); }
+  }
+}
+
+let savedColor = 0;
+try {
+  const n = parseInt(localStorage.getItem('swing-park-color'), 10);
+  if (n >= 0 && n < COLORS.length) savedColor = n;
+} catch (e) { /* no saved color */ }
+selectColor(savedColor);
+
+/* ---------- Hands ---------- */
+const hands = [0, 1].map((i) => {
+  const controller = renderer.xr.getController(i);
+  const grip = renderer.xr.getControllerGrip(i);
+  rig.add(controller);
+  rig.add(grip);
+  const hand = {
+    grip, gamepad: null, active: false, side: i === 0 ? 'left' : 'right',
+    touching: false, prev: new THREE.Vector3(), hasPrev: false, nearIdx: -1,
+    eff: new THREE.Vector3(), world: new THREE.Vector3(), normal: new THREE.Vector3(),
+  };
+  controller.addEventListener('connected', (e) => {
+    hand.active = true;
+    hand.gamepad = e.data.gamepad || null;
+    if (e.data.handedness === 'left' || e.data.handedness === 'right') hand.side = e.data.handedness;
+  });
+  controller.addEventListener('disconnected', () => {
+    hand.active = false; hand.gamepad = null; hand.touching = false; hand.hasPrev = false;
+  });
+  return hand;
+});
+
+function pulse(h) {
+  try {
+    const g = h.gamepad;
+    const a = g && g.hapticActuators && g.hapticActuators[0];
+    if (a && a.pulse) a.pulse(0.5, 30);
+    else if (g && g.vibrationActuator && g.vibrationActuator.playEffect)
+      g.vibrationActuator.playEffect('dual-rumble', { duration: 30, strongMagnitude: 0.5, weakMagnitude: 0.5 });
+  } catch (e) { /* haptics are optional */ }
+}
+
+/* ---------- Collision helpers ---------- */
+const hit = { normal: new THREE.Vector3(), depth: 0 };
+const best = { normal: new THREE.Vector3(), depth: 0 };
+
+// Sphere vs axis-aligned box. Fills out.normal (pointing out of the box) and out.depth.
+function sphereBox(p, r, b, out) {
+  const cx = Math.min(Math.max(p.x, b.min.x), b.max.x);
+  const cy = Math.min(Math.max(p.y, b.min.y), b.max.y);
+  const cz = Math.min(Math.max(p.z, b.min.z), b.max.z);
+  const dx = p.x - cx, dy = p.y - cy, dz = p.z - cz;
+  const d2 = dx * dx + dy * dy + dz * dz;
+  if (d2 > r * r) return false;
+  if (d2 > 1e-8) {
+    const d = Math.sqrt(d2);
+    out.normal.set(dx / d, dy / d, dz / d);
+    out.depth = r - d;
+    return true;
+  }
+  // Centre is inside the box: push out through the nearest face.
+  const faces = [
+    [p.x - b.min.x, -1, 0, 0], [b.max.x - p.x, 1, 0, 0],
+    [p.y - b.min.y, 0, -1, 0], [b.max.y - p.y, 0, 1, 0],
+    [p.z - b.min.z, 0, 0, -1], [b.max.z - p.z, 0, 0, 1],
+  ];
+  let f = faces[0];
+  for (const c of faces) if (c[0] < f[0]) f = c;
+  out.normal.set(f[1], f[2], f[3]);
+  out.depth = r + f[0];
+  return true;
+}
+
+// Deepest contact of a sphere against all boxes.
+function contact(p, r, outNormal) {
+  let found = false;
+  best.depth = -1;
+  for (const b of boxes) {
+    if (sphereBox(p, r, b, hit) && hit.depth > best.depth) {
+      best.depth = hit.depth;
+      best.normal.copy(hit.normal);
+      found = true;
+    }
+  }
+  if (found) outNormal.copy(best.normal);
+  return found;
+}
+
+/* ---------- Movement ---------- */
+const vel = new THREE.Vector3();
+const samples = [];
+let wasTouching = false;
+const delta = new THREE.Vector3();
+const bodyPos = new THREE.Vector3();
+const avg = new THREE.Vector3();
+const headWorld = new THREE.Vector3();
+let current = null;
+let spawnOffset = 0;
+let portalCooldown = 0;
+
+function enterArea(a) {
+  if (current) current.group.visible = false;
+  current = a;
+  a.group.visible = true;
+  boxes = a.boxes;
+  scene.background.setHex(a.sky);
+  scene.fog.color.setHex(a.sky);
+  rig.position.copy(a.spawn);
+  rig.position.x += spawnOffset;
+  vel.set(0, 0, 0);
+  samples.length = 0;
+  wasTouching = false;
+  for (const h of hands) { h.touching = false; h.hasPrev = false; h.nearIdx = -1; }
+  portalCooldown = 1;
+  runStart = null;
+}
+
+function collideBody() {
+  for (let it = 0; it < 3; it++) {
+    bodyPos.copy(camera.position).add(rig.position);
+    bodyPos.y -= BODY_DROP;
+    let any = false;
+    for (const b of boxes) {
+      if (sphereBox(bodyPos, BODY_RADIUS, b, hit)) {
+        rig.position.addScaledVector(hit.normal, hit.depth);
+        bodyPos.addScaledVector(hit.normal, hit.depth);
+        const vn = vel.dot(hit.normal);
+        if (vn < 0) vel.addScaledVector(hit.normal, -vn);
+        if (hit.normal.y > 0.7) { vel.x *= 0.92; vel.z *= 0.92; }
+        any = true;
+      }
+    }
+    if (!any) break;
+  }
+}
+
+function step(dt) {
+  const head = camera.position;
+
+  // Ride moving platforms: if your body or a pushing hand is on one, it carries you.
+  for (const m of current.movers) {
+    bodyPos.copy(camera.position).add(rig.position);
+    bodyPos.y -= BODY_DROP;
+    let riding = sphereBox(bodyPos, BODY_RADIUS + 0.1, m.box, hit);
+    for (const h of hands) {
+      if (h.active && h.touching && sphereBox(h.world, HAND_RADIUS + 0.05, m.box, hit)) riding = true;
+    }
+    if (riding) rig.position.add(m.delta);
+  }
+  const pushes = [];
+  let anyTouch = false;
+
+  for (const h of hands) {
+    if (!h.active) { h.touching = false; h.hasPrev = false; continue; }
+    // Virtual hand = real hand, stretched away from the head by REACH.
+    h.eff.copy(h.grip.position).sub(head).multiplyScalar(REACH).add(head);
+    h.world.copy(h.eff).add(rig.position);
+    pokeConsole(h);
+
+    let touching = contact(h.world, HAND_RADIUS, h.normal);
+    let movement = null;
+    if (h.hasPrev) {
+      delta.copy(h.eff).sub(h.prev);
+      // Moving away from the surface means you let go.
+      if (touching && delta.dot(h.normal) > 0.0005) touching = false;
+      if (touching && h.touching) movement = delta.clone().negate();
+    }
+    if (touching && !h.touching) pulse(h);
+    if (touching) anyTouch = true;
+    if (movement) pushes.push(movement);
+    h.touching = touching;
+    h.prev.copy(h.eff);
+    h.hasPrev = true;
+  }
+
+  if (anyTouch) {
+    vel.set(0, 0, 0);
+    if (pushes.length) {
+      avg.set(0, 0, 0);
+      for (const p of pushes) avg.add(p);
+      avg.divideScalar(pushes.length);
+      rig.position.add(avg);
+      samples.push(avg.clone().divideScalar(dt));
+      if (samples.length > SAMPLES) samples.shift();
+    }
+  } else {
+    if (wasTouching && samples.length) {
+      vel.set(0, 0, 0);
+      for (const s of samples) vel.add(s);
+      vel.divideScalar(samples.length).multiplyScalar(LAUNCH_BOOST).clampLength(0, MAX_SPEED);
+      samples.length = 0;
+    }
+    vel.y -= GRAVITY * dt;
+    rig.position.addScaledVector(vel, dt);
+  }
+  wasTouching = anyTouch;
+
+  collideBody();
+
+  if (rig.position.y < -20 || Math.abs(rig.position.x) > 95 || Math.abs(rig.position.z) > 95) {
+    rig.position.copy(current.spawn);
+    vel.set(0, 0, 0);
+    samples.length = 0;
+  }
+
+  headWorld.copy(camera.position).add(rig.position);
+
+  // Fly into a portal to switch areas.
+  if (portalCooldown > 0) {
+    portalCooldown -= dt;
+  } else {
+    for (const p of current.portals) {
+      if (p.target && headWorld.distanceTo(p.center) < p.radius) {
+        enterArea(areas[p.target]);
+        pulse(hands[0]);
+        pulse(hands[1]);
+        break;
+      }
+    }
+  }
+
+  // Only Up: the run timer and the trophy
+  if (current === onlyUp) {
+    if (headWorld.y < 2.5) runStart = null;
+    else if (runStart === null) runStart = performance.now();
+    const pz = onlyUp.prize;
+    if (pz.cooldown > 0) {
+      pz.cooldown -= dt;
+    } else {
+      let got = headWorld.distanceTo(pz.pos) < 0.9;
+      for (const h of hands) if (h.active && h.world.distanceTo(pz.pos) < 0.7) got = true;
+      if (got) win(pz);
+    }
+  }
+}
+
+/* ---------- Visuals ---------- */
+const pHand = { left: new THREE.Vector3(), right: new THREE.Vector3() };
+const bHand = { left: new THREE.Vector3(), right: new THREE.Vector3() };
+const pTouch = { left: false, right: false };
+const noTouch = { left: false, right: false };
+const headPos = new THREE.Vector3(), fwd = new THREE.Vector3();
+const bHead = new THREE.Vector3(), bFwd = new THREE.Vector3();
+let idle = 0;
+
+function updateVisuals(presenting, dt) {
+  if (presenting) {
+    headPos.copy(camera.position).add(rig.position);
+    fwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
+    // Fists rest at your sides until a controller is tracked.
+    pHand.left.set(headPos.x - 0.3, headPos.y - 0.7, headPos.z);
+    pHand.right.set(headPos.x + 0.3, headPos.y - 0.7, headPos.z);
+    pTouch.left = pTouch.right = false;
+    for (const h of hands) {
+      if (!h.active) continue;
+      pHand[h.side].copy(h.world);
+      pTouch[h.side] = h.touching;
+    }
+    player.setVisible(true, false);
+    player.update(headPos, fwd, pHand, pTouch, dt);
+
+    // Mirror gorilla: your pose reflected across the plane z = MIRROR_Z.
+    bHead.set(headPos.x, headPos.y, 2 * MIRROR_Z - headPos.z);
+    bFwd.set(fwd.x, fwd.y, -fwd.z);
+    bHand.left.set(pHand.right.x, pHand.right.y, 2 * MIRROR_Z - pHand.right.z);
+    bHand.right.set(pHand.left.x, pHand.left.y, 2 * MIRROR_Z - pHand.left.z);
+    buddy.setVisible(current === lobby);
+    buddy.update(bHead, bFwd, bHand, noTouch, dt);
+  } else {
+    // Desktop preview: the mirror gorilla idles by itself.
+    player.setVisible(false);
+    idle += dt;
+    const sway = Math.sin(idle * 2) * 0.12;
+    bHead.set(0, 1.25 + Math.sin(idle * 3) * 0.02, MIRROR_Z - 2.5);
+    bFwd.set(0, 0, 1);
+    bHand.left.set(0.4, 0.5 + Math.max(0, sway), bHead.z + 0.25);
+    bHand.right.set(-0.4, 0.5 + Math.max(0, -sway), bHead.z + 0.25);
+    buddy.setVisible(current === lobby);
+    buddy.update(bHead, bFwd, bHand, noTouch, dt);
+  }
+}
+
+/* ---------- Multiplayer ---------- */
+const nameEl = document.getElementById('name');
+const roomEl = document.getElementById('room');
+const netEl = document.getElementById('net');
+const mpForm = document.getElementById('mp');
+function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* optional */ } }
+nameEl.value = lsGet('swing-park-name') || 'Gorilla' + (10 + Math.floor(Math.random() * 90));
+roomEl.value = lsGet('swing-park-room') || 'friends';
+
+const SEND_INTERVAL = 1 / 15;   // seconds between position updates
+const STALE_MS = 6000;          // forget a gorilla that stopped sending
+let ws = null, myId = 0, roomName = '', retries = 0, retryTimer = 0, gaveUp = false;
+let sendClock = 0;
+const roster = new Map();       // everyone else in the room: id -> { name, color }
+const remotes = new Map();      // gorillas currently drawn: id -> remote
+
+function setNet(text) { netEl.textContent = text; }
+function showRoster() {
+  const names = [...roster.values()].map((p) => p.name);
+  setNet('Room "' + roomName + '": ' + (1 + roster.size) + ' online' + (names.length ? ' (you, ' + names.join(', ') + ')' : ' (just you)'));
+}
+
+function makeNameTag(name) {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(14, 20, 32, 0.78)'; g.fillRect(0, 0, 256, 64);
+  g.fillStyle = '#eef1f6'; g.font = 'bold 34px sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(name, 128, 34, 240);
+  const tex = new THREE.CanvasTexture(c);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
+  sprite.scale.set(0.5, 0.125, 1);
+  scene.add(sprite);
+  return sprite;
+}
+
+function setRemoteColor(r, idx) {
+  const col = COLORS[idx] || COLORS[0];
+  r.color = idx;
+  r.fur.color.setHex(col.hex);
+  r.furLight.color.copy(r.fur.color).lerp(white, 0.22);
+}
+
+function addRemote(id) {
+  const info = roster.get(id) || { name: 'Gorilla', color: 0 };
+  const fur = new THREE.MeshLambertMaterial({ color: 0x3d4350 });
+  const furLight = new THREE.MeshLambertMaterial({ color: 0x5b6577 });
+  const r = {
+    id, fur, furLight, color: -1, area: 'lobby', seen: performance.now(), first: true,
+    gorilla: makeGorilla(fur, furLight),
+    tag: makeNameTag(info.name),
+    head: new THREE.Vector3(), fwd: new THREE.Vector3(0, 0, 1),
+    hands: { left: new THREE.Vector3(), right: new THREE.Vector3() },
+    touch: { left: false, right: false },
+    tHead: new THREE.Vector3(), tFwd: new THREE.Vector3(0, 0, 1),
+    tHands: { left: new THREE.Vector3(), right: new THREE.Vector3() },
+  };
+  setRemoteColor(r, info.color);
+  remotes.set(id, r);
+  return r;
+}
+
+function removeRemote(id) {
+  const r = remotes.get(id);
+  if (!r) return;
+  r.gorilla.remove();
+  scene.remove(r.tag);
+  r.tag.material.map.dispose();
+  r.tag.material.dispose();
+  r.fur.dispose();
+  r.furLight.dispose();
+  remotes.delete(id);
+}
+
+function clearRemotes() {
+  for (const id of [...remotes.keys()]) removeRemote(id);
+  roster.clear();
+}
+
+function onNetMessage(m) {
+  if (!m || typeof m !== 'object') return;
+  if (m.t === 'hello') {
+    myId = m.id;
+    roomName = m.room;
+    retries = 0;
+    spawnOffset = ((myId % 5) - 2) * 0.9;
+    roster.clear();
+    for (const p of m.players || []) roster.set(p.id, { name: p.name, color: p.color });
+    showRoster();
+  } else if (m.t === 'join') {
+    roster.set(m.id, { name: m.name, color: m.color });
+    showRoster();
+  } else if (m.t === 'leave') {
+    roster.delete(m.id);
+    removeRemote(m.id);
+    showRoster();
+  } else if (m.t === 'full') {
+    gaveUp = true;
+    setNet(m.why === 'room' ? 'That room is full (8 players). Try another room code.' : 'The server is busy. Try again later.');
+  } else if (m.t === 'p') {
+    const r = remotes.get(m.id) || addRemote(m.id);
+    r.seen = performance.now();
+    r.area = m.a;
+    if (r.color !== m.c) setRemoteColor(r, m.c);
+    r.tHead.fromArray(m.h);
+    r.tFwd.fromArray(m.f);
+    r.tHands.left.fromArray(m.l);
+    r.tHands.right.fromArray(m.r);
+    r.touch.left = !!m.tl;
+    r.touch.right = !!m.tr;
+    if (r.first) {
+      r.head.copy(r.tHead); r.fwd.copy(r.tFwd);
+      r.hands.left.copy(r.tHands.left); r.hands.right.copy(r.tHands.right);
+      r.first = false;
+    }
+  }
+}
+
+function connect() {
+  clearTimeout(retryTimer);
+  if (!/^https?:$/.test(location.protocol)) {
+    setNet('Multiplayer needs the hosted version of this game.');
+    return;
+  }
+  setNet(retries ? 'Reconnecting...' : 'Connecting... the server can take a minute to wake up.');
+  let sock;
+  try {
+    sock = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  } catch (e) {
+    setNet('Multiplayer is not available here.');
+    return;
+  }
+  ws = sock;
+  sock.onopen = () => {
+    sock.send(JSON.stringify({ t: 'join', name: nameEl.value, room: roomEl.value, color: colorIndex }));
+  };
+  sock.onmessage = (e) => {
+    let m = null;
+    try { m = JSON.parse(e.data); } catch (x) { return; }
+    onNetMessage(m);
+  };
+  sock.onclose = () => {
+    if (ws !== sock) return;
+    ws = null;
+    myId = 0;
+    clearRemotes();
+    if (gaveUp) return;
+    retries++;
+    if (retries > 8) { setNet("Couldn't reach the game server. Reload the page to try again."); return; }
+    setNet('Reconnecting...');
+    retryTimer = setTimeout(connect, Math.min(2000 * retries, 10000));
+  };
+  sock.onerror = () => {};
+}
+
+mpForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  lsSet('swing-park-name', nameEl.value);
+  lsSet('swing-park-room', roomEl.value);
+  const old = ws;
+  ws = null;
+  if (old) { old.onclose = null; old.close(); }
+  clearRemotes();
+  gaveUp = false;
+  retries = 0;
+  myId = 0;
+  spawnOffset = 0;
+  connect();
+});
+
+const toArr = (v) => [v.x, v.y, v.z];
+const q = new THREE.Vector3();
+
+// Runs every frame: send your pose, and move the other gorillas toward theirs.
+function netTick(dt, presenting) {
+  if (presenting && ws && ws.readyState === 1 && myId) {
+    sendClock += dt;
+    if (sendClock >= SEND_INTERVAL) {
+      sendClock = 0;
+      ws.send(JSON.stringify({
+        t: 'p', a: current.id, c: colorIndex,
+        h: toArr(headPos), f: toArr(fwd), l: toArr(pHand.left), r: toArr(pHand.right),
+        tl: pTouch.left, tr: pTouch.right,
+      }));
+    }
+  }
+  const now = performance.now();
+  const k = 1 - Math.exp(-dt * 14);
+  for (const r of [...remotes.values()]) {
+    if (now - r.seen > STALE_MS) { removeRemote(r.id); continue; }
+    const here = r.area === current.id;
+    r.gorilla.setVisible(here);
+    r.tag.visible = here;
+    if (!here) continue;
+    r.head.lerp(r.tHead, k);
+    r.fwd.lerp(r.tFwd, k);
+    r.hands.left.lerp(r.tHands.left, k);
+    r.hands.right.lerp(r.tHands.right, k);
+    r.gorilla.update(r.head, q.copy(r.fwd).normalize(), r.hands, r.touch, dt);
+    r.tag.position.set(r.head.x, r.head.y + 0.38, r.head.z);
+  }
+}
+
+connect();
+
+/* ---------- Session, loop ---------- */
+enterArea(lobby);
+
+const intro = document.getElementById('intro');
+const status = document.getElementById('status');
+
+renderer.xr.addEventListener('sessionstart', () => {
+  intro.style.display = 'none';
+  enterArea(lobby);
+});
+renderer.xr.addEventListener('sessionend', () => {
+  intro.style.display = '';
+  rig.position.set(0, 0, 0);
+  camera.position.set(0, 1.6, 0);
+});
+
+if (navigator.xr) {
+  navigator.xr.isSessionSupported('immersive-vr')
+    .then((ok) => { status.textContent = ok ? 'VR is ready. Press Enter VR.' : 'This device cannot start VR. Open this page in the Quest Browser.'; })
+    .catch(() => { status.textContent = 'Could not check for VR support.'; });
+} else {
+  status.textContent = 'WebXR is not available here. Open this page in the Quest Browser (it must be served over https).';
+}
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+const clock = new THREE.Clock();
+let orbit = 0;
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const presenting = renderer.xr.isPresenting;
+  moverTime += dt;
+  for (const m of current.movers) updateMover(m, moverTime);
+  if (current.prize) {
+    current.prize.group.rotation.y += dt * 1.5;
+    current.prize.group.position.y = current.prize.baseY + Math.sin(moverTime * 2) * 0.08;
+  }
+  updateBursts(dt);
+  if (msgTimer > 0) {
+    msgTimer -= dt;
+    if (msgTimer <= 0) msgMesh.visible = false;
+  }
+  if (presenting) {
+    step(dt);
+  } else {
+    // Slow fly-around so the page is not blank on a desktop screen.
+    orbit += dt * 0.12;
+    const cz = current === lobby ? -6 : -8, r = current === lobby ? 13 : 16;
+    camera.position.set(Math.cos(orbit) * r, 7, cz + Math.sin(orbit) * r);
+    camera.lookAt(0, 2, cz);
+  }
+  updateVisuals(presenting, dt);
+  netTick(dt, presenting);
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
