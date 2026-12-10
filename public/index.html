@@ -21,6 +21,9 @@
   #chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 4px; }
   .chip { width: 30px; height: 30px; padding: 0; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.35); cursor: pointer; }
   .chip[aria-pressed="true"] { border-color: #fff; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35); }
+  #hats { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 4px; }
+  .pill { font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 16px; border: 2px solid rgba(255, 255, 255, 0.3); background: rgba(255, 255, 255, 0.08); color: inherit; cursor: pointer; }
+  .pill[aria-pressed="true"] { border-color: #fff; background: rgba(95, 180, 156, 0.35); }
 </style>
 </head>
 <body>
@@ -31,6 +34,8 @@
   <p>Look down to see your body. The gorilla in the mirror copies you.</p>
   <p>Poke a block on the color computer next to you to change your fur, or pick one here:</p>
   <div id="chips"></div>
+  <p>Hats: pick one here, or poke one at the Wardrobe in the lobby.</p>
+  <div id="hats"></div>
   <form id="mp" autocomplete="off">
     <label for="name">Your name<input id="name" maxlength="12" autocomplete="off"></label>
     <label for="room">Room code (friends use the same one)<input id="room" maxlength="20" autocomplete="off"></label>
@@ -216,6 +221,137 @@ addBox(0, 2, 9, 20, 4, 0.6, 0xe39ab5);
   }
 }
 
+/* ---------- Playground ---------- */
+// Things you can see but not bump into
+function deco(x, y, z, w, h, d, color) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material(color));
+  m.position.set(x, y, z);
+  build.group.add(m);
+  return m;
+}
+
+function addSign(x, y, z, rotY, scale, title, lines) {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#1b2230'; g.fillRect(0, 0, 512, 256);
+  g.textAlign = 'center';
+  g.fillStyle = '#f2c14e'; g.font = 'bold 50px sans-serif'; g.fillText(title, 256, 70);
+  g.fillStyle = '#eef1f6'; g.font = '27px sans-serif';
+  lines.forEach((t, i) => g.fillText(t, 256, 122 + i * 38));
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(2 * scale, scale), new THREE.MeshBasicMaterial({ map: tex }));
+  m.position.set(x, y, z);
+  m.rotation.y = rotY;
+  build.group.add(m);
+}
+
+// Bounce pads: touch one with a hand or your body to be launched upward.
+function addPad(x, z, size, bounce, color) {
+  const pad = addBox(x, 0.2, z, size, 0.4, size, color);
+  pad.box.bounce = bounce;
+  deco(x, 0.42, z, size * 0.7, 0.04, size * 0.7, 0xffffff);
+}
+addPad(-8, 5, 2.6, 9, 0xf2c14e);
+addPad(-4.5, 5, 2.6, 12, 0xe8785a);
+addPad(-1, 5, 2.6, 15, 0xd9423a);
+addPad(14, 29.5, 8, 12, 0x5fb49c);       // landing pad at the end of the zip line
+
+// Zip line: from the top of the blue tower to the landing pad.
+const zip = {
+  A: new THREE.Vector3(14, 15.0, -10.2), B: new THREE.Vector3(14, 5.4, 22),
+  dir: new THREE.Vector3(), len: 0, s: 0, speed: 0, state: 'ready',
+  handle: new THREE.Group(), pos: new THREE.Vector3(),
+};
+zip.dir.copy(zip.B).sub(zip.A);
+zip.len = zip.dir.length();
+zip.dir.normalize();
+{
+  const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, zip.len, 8), material(0x2b2f3a));
+  cable.position.copy(zip.A).addScaledVector(zip.dir, zip.len / 2);
+  cable.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), zip.dir);
+  build.group.add(cable);
+  const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.3, 6), material(0xe8d9b0));
+  rope.position.y = -0.65;
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.07, 0.07), material(0xf2c14e));
+  grip.position.y = -1.3;
+  const trolley = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.16), material(0x2b2f3a));
+  zip.handle.add(rope, grip, trolley);
+  build.group.add(zip.handle);
+  // start frame on the tower, end frame by the landing pad
+  deco(12.4, 13.75, -10.95, 0.2, 2.7, 0.2, 0xb07cc6);
+  deco(15.6, 13.75, -10.95, 0.2, 2.7, 0.2, 0xb07cc6);
+  deco(14, 15.05, -10.95, 3.4, 0.2, 0.2, 0xb07cc6);
+  deco(14, 15.0, -10.6, 0.12, 0.12, 0.8, 0xb07cc6);
+  deco(12.6, 2.75, 22.4, 0.25, 5.5, 0.25, 0xb07cc6);
+  deco(15.4, 2.75, 22.4, 0.25, 5.5, 0.25, 0xb07cc6);
+  deco(14, 5.5, 22.4, 3.0, 0.2, 0.2, 0xb07cc6);
+  deco(11.2, 13.4, -13, 0.12, 2.0, 0.12, 0x2b2f3a);
+  addSign(11.2, 14.3, -13, Math.PI / 2, 1.1, 'ZIP LINE', ['Grab the handle to ride', 'Pull your hands away', 'to let go']);
+}
+function zipPlace() {
+  zip.handle.position.copy(zip.A).addScaledVector(zip.dir, zip.s);
+  zip.pos.copy(zip.handle.position);
+  zip.pos.y -= 1.3;                       // where the grip bar hangs
+}
+zipPlace();
+
+// Monkey bars: hold a rung and pull yourself along.
+{
+  const bz = 4, by = 2.9;
+  addBox(21.8, 0.5, bz, 2, 1.0, 2.6, 0x4e8ed6);          // starting step
+  addBox(34.4, 0.5, bz, 2, 1.0, 2.6, 0x4e8ed6);          // landing step
+  for (let i = 0; i < 13; i++) addBox(23.3 + i * 0.8, by, bz, 0.08, 0.08, 1.3, 0xf2c14e);
+  addBox(28.1, by + 0.06, bz - 0.7, 11.2, 0.12, 0.12, 0xe8785a);
+  addBox(28.1, by + 0.06, bz + 0.7, 11.2, 0.12, 0.12, 0xe8785a);
+  for (const px of [22.5, 33.7]) for (const dz of [-0.7, 0.7]) addBox(px, (by + 0.12) / 2, bz + dz, 0.14, by + 0.12, 0.14, 0xe8785a);
+}
+
+// Swing set: grab a seat and ride it, then let go to fly.
+{
+  const px = -20, pz = -2, TOP = 5.0, L = 3.0;
+  deco(px - 3.4, TOP / 2, pz, 0.22, TOP, 0.22, 0xb07cc6);
+  deco(px + 3.4, TOP / 2, pz, 0.22, TOP, 0.22, 0xb07cc6);
+  deco(px, TOP + 0.05, pz, 7.2, 0.2, 0.2, 0xb07cc6);
+  const chainGeo = new THREE.CylinderGeometry(0.02, 0.02, 1, 6);
+  const chainMat = material(0x9aa5b8);
+  const up = new THREE.Vector3(0, 1, 0), pa = new THREE.Vector3(), pb = new THREE.Vector3(), pd = new THREE.Vector3();
+  function stretch(mesh, a, b) {
+    mesh.position.copy(a).add(b).multiplyScalar(0.5);
+    pd.copy(b).sub(a);
+    const len = pd.length() || 1;
+    mesh.scale.set(1, len, 1);
+    mesh.quaternion.setFromUnitVectors(up, pd.divideScalar(len));
+  }
+  [-2, 0, 2].forEach((ox, i) => {
+    const sx = px + ox, phase = i * 0.9;
+    const fn = (t, out) => {
+      const th = 0.6 * Math.sin(t * 1.7 + phase);
+      out.set(sx, TOP - L * Math.cos(th), pz + L * Math.sin(th));
+    };
+    fn(0, pa);
+    const seat = addBox(pa.x, pa.y, pa.z, 1.0, 0.12, 0.4, palette[(i * 2) % palette.length]);
+    const chains = [-0.4, 0.4].map(() => { const c = new THREE.Mesh(chainGeo, chainMat); build.group.add(c); return c; });
+    const m = {
+      mesh: seat.mesh, box: seat.box, size: seat.size, fn, delta: new THREE.Vector3(),
+      onUpdate: (mv) => {
+        [-0.4, 0.4].forEach((dx, k) => {
+          pa.set(sx + dx, TOP, pz);
+          pb.set(sx + dx, mv.mesh.position.y + 0.06, mv.mesh.position.z);
+          stretch(chains[k], pa, pb);
+        });
+      },
+    };
+    build.movers.push(m);
+    m.onUpdate(m);
+  });
+}
+
+// Signpost near where you arrive
+deco(0, 1.1, -4.6, 0.12, 2.2, 0.12, 0x2b2f3a);
+addSign(0, 2.6, -4.5, 0, 1.8, 'SWING PARK', ['Swings: to your left', 'Monkey bars: to your right', 'Bounce pads: behind you', 'Zip line: top of the blue tower']);
+
 // Way back to the lobby
 addPortal(5, -1.5, -1.28, 'LOBBY', 'Back to the hub', 0x4e8ed6, 'lobby');
 
@@ -368,13 +504,21 @@ function updateBursts(dt) {
 }
 
 // Moving platforms slide back and forth along an axis.
+const moverTmp = new THREE.Vector3();
 function updateMover(m, t) {
-  const off = m.amp * Math.sin(t * m.speed + m.phase);
-  const nx = m.base.x + m.axis.x * off, ny = m.base.y + m.axis.y * off, nz = m.base.z + m.axis.z * off;
+  let nx, ny, nz;
+  if (m.fn) {
+    m.fn(t, moverTmp);               // a mover with its own path (like a swing)
+    nx = moverTmp.x; ny = moverTmp.y; nz = moverTmp.z;
+  } else {
+    const off = m.amp * Math.sin(t * m.speed + m.phase);
+    nx = m.base.x + m.axis.x * off; ny = m.base.y + m.axis.y * off; nz = m.base.z + m.axis.z * off;
+  }
   m.delta.set(nx - m.mesh.position.x, ny - m.mesh.position.y, nz - m.mesh.position.z);
   m.mesh.position.set(nx, ny, nz);
   m.box.min.set(nx - m.size.x / 2, ny - m.size.y / 2, nz - m.size.z / 2);
   m.box.max.set(nx + m.size.x / 2, ny + m.size.y / 2, nz + m.size.z / 2);
+  if (m.onUpdate) m.onUpdate(m);
 }
 
 {
@@ -510,6 +654,82 @@ function part(geo, mat, parent, x, y, z, sx, sy, sz) {
   return m;
 }
 
+
+/* ---------- Hats (cosmetics) ---------- */
+// Each hat is built in head units: the top of the skull is at y = 0.15.
+const kiwiSkinMat = new THREE.MeshLambertMaterial({ color: 0x7cc43f });
+const kiwiRimMat = new THREE.MeshLambertMaterial({ color: 0x6b4f2f });
+const kiwiCoreMat = new THREE.MeshLambertMaterial({ color: 0xeef7c8 });
+const seedMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+const topBlackMat = new THREE.MeshLambertMaterial({ color: 0x17181d });
+const topBandMat = new THREE.MeshLambertMaterial({ color: 0xb0302c });
+const domeGeo = new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2);
+
+function buildKiwiHat() {
+  const g = new THREE.Group();
+  part(domeGeo, kiwiSkinMat, g, 0, 0.14, 0, 0.18, 0.13, 0.18);               // the green fuzzy dome
+  part(unitCyl, kiwiRimMat, g, 0, 0.145, 0, 0.185, 0.025, 0.185);            // brown edge
+  part(unitSphere, kiwiCoreMat, g, 0, 0.268, 0, 0.045, 0.012, 0.045);        // pale core on top
+  for (let i = 0; i < 12; i++) {                                              // ring of seeds
+    const a = (i / 12) * Math.PI * 2, t = 0.62;
+    part(unitSphere, seedMat, g, 0.18 * Math.sin(t) * Math.cos(a) * 1.02, 0.14 + 0.13 * Math.cos(t) * 1.02,
+      0.18 * Math.sin(t) * Math.sin(a) * 1.02, 0.014, 0.008, 0.014);
+  }
+  return g;
+}
+
+function buildTopHat() {
+  const g = new THREE.Group();
+  part(unitCyl, topBlackMat, g, 0, 0.158, 0, 0.2, 0.014, 0.2);               // brim
+  part(unitCyl, topBlackMat, g, 0, 0.27, 0, 0.115, 0.22, 0.115);            // crown
+  part(unitCyl, topBandMat, g, 0, 0.19, 0, 0.12, 0.04, 0.12);                // red band
+  return g;
+}
+
+const grahamMat = new THREE.MeshLambertMaterial({ color: 0xc9975a });
+const chocoMat = new THREE.MeshLambertMaterial({ color: 0x4a2a1a });
+const mallowMat = new THREE.MeshLambertMaterial({ color: 0xf8f3e6 });
+const toastMat = new THREE.MeshLambertMaterial({ color: 0xb9783a });
+const maskBlackMat = new THREE.MeshBasicMaterial({ color: 0x060606 });
+const maskEyeMat = new THREE.MeshBasicMaterial({ color: 0xc4cac9 });
+
+// Graham cracker, chocolate square and a toasted marshmallow, stacked.
+function buildSmoresHat() {
+  const g = new THREE.Group();
+  const a = part(unitBox, grahamMat, g, 0, 0.165, 0, 0.3, 0.02, 0.3);
+  a.rotation.y = 0.2;
+  const b = part(unitBox, chocoMat, g, 0, 0.19, 0, 0.25, 0.025, 0.25);
+  b.rotation.y = 0.55;
+  part(unitCyl, mallowMat, g, 0, 0.255, 0, 0.1, 0.105, 0.1);                // marshmallow
+  part(unitSphere, mallowMat, g, 0, 0.308, 0, 0.1, 0.03, 0.1);              // rounded top
+  part(unitSphere, toastMat, g, 0, 0.326, 0, 0.075, 0.012, 0.075);          // toasted spot
+  return g;
+}
+
+// A round black mask with two pale eyes that drip, drawn from the player's photo.
+// It sits on the face (head units: the face points along +z).
+function buildMask() {
+  const g = new THREE.Group();
+  part(unitSphere, maskBlackMat, g, 0, -0.01, 0.115, 0.17, 0.16, 0.06);
+  for (const side of [-1, 1]) {
+    const x = side * 0.062;
+    const eye = part(unitCyl, maskEyeMat, g, x, 0.0, 0.172, 0.045, 0.008, 0.045);
+    eye.rotation.x = Math.PI / 2;
+    // left drip is thin, right drip is a bit thicker (like the picture)
+    part(unitBox, maskEyeMat, g, x, -0.1, 0.166, side < 0 ? 0.008 : 0.013, 0.11, 0.02);
+  }
+  return g;
+}
+
+// Add new hats to the end of this list (the number is what other players are sent).
+const HATS = [
+  { name: 'No hat', build: null },
+  { name: 'Kiwi hat', build: buildKiwiHat },
+  { name: 'Top hat', build: buildTopHat },
+  { name: 'Smores hat', build: buildSmoresHat },
+  { name: 'Mask', build: buildMask, showY: 1.05 },
+];
+
 // A low-poly gorilla: head, floating torso, long arms, big fists.
 function makeGorilla(fur = furMat, furLight = furLightMat) {
   const head = new THREE.Group();            // the face points along +z
@@ -522,6 +742,8 @@ function makeGorilla(fur = furMat, furLight = furLightMat) {
   part(unitSphere, darkMat, head, -0.04, 0.025, 0.145, 0.018, 0.018, 0.018);
   part(unitSphere, fur, head, 0.15, 0, 0, 0.03, 0.04, 0.02);        // ears
   part(unitSphere, fur, head, -0.15, 0, 0, 0.03, 0.04, 0.02);
+  const hatHolder = new THREE.Group();
+  head.add(hatHolder);
   scene.add(head);
 
   const torso = new THREE.Group();
@@ -581,7 +803,13 @@ function makeGorilla(fur = furMat, furLight = furLightMat) {
     for (const side of ['left', 'right']) scene.remove(arms[side], fists[side]);
   }
 
-  return { update, setVisible, remove };
+  function setHat(i) {
+    while (hatHolder.children.length) hatHolder.remove(hatHolder.children[0]);
+    const h = HATS[i];
+    if (h && h.build) hatHolder.add(h.build());
+  }
+
+  return { update, setVisible, remove, setHat };
 }
 
 const player = makeGorilla();   // your own body (its head stays hidden so it never blocks your view)
@@ -691,6 +919,94 @@ try {
 } catch (e) { /* no saved color */ }
 selectColor(savedColor);
 
+/* ---------- Wardrobe ---------- */
+let hatIndex = 0;
+const wardGroup = new THREE.Group();
+wardGroup.position.set(-5.2, 0, 1.0);
+wardGroup.rotation.y = Math.atan2(5.2, -1.0);   // faces the spawn point
+lobby.group.add(wardGroup);
+part(unitBox, material(0x2a3140), wardGroup, 0, 0.4, 0, 3.1, 0.8, 0.5);          // table
+part(unitBox, material(0x1b2230), wardGroup, 0, 1.45, -0.22, 3.1, 0.7, 0.06);    // backboard
+{
+  const wc = document.createElement('canvas');
+  wc.width = 512; wc.height = 180;
+  const wg = wc.getContext('2d');
+  wg.fillStyle = '#10151f'; wg.fillRect(0, 0, 512, 180);
+  wg.fillStyle = '#f2c14e'; wg.font = 'bold 70px sans-serif'; wg.textAlign = 'center';
+  wg.fillText('WARDROBE', 256, 90);
+  wg.fillStyle = '#eef1f6'; wg.font = '32px sans-serif';
+  wg.fillText('Poke a hat to wear it', 256, 140);
+  const wt = new THREE.CanvasTexture(wc);
+  wt.colorSpace = THREE.SRGBColorSpace;
+  const wsign = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.668), new THREE.MeshBasicMaterial({ map: wt }));
+  wsign.position.set(0, 1.45, -0.187);
+  wardGroup.add(wsign);
+}
+const padOn = 0x7fd1ae, padOff = 0x3a4358;
+const hatPads = HATS.map((h, k) => {
+  const x = (k - (HATS.length - 1) / 2) * 0.6;
+  const pad = new THREE.Mesh(unitCyl, new THREE.MeshBasicMaterial({ color: padOff }));
+  pad.scale.set(0.2, 0.02, 0.2);
+  pad.position.set(x, 0.81, 0.05);
+  wardGroup.add(pad);
+  if (h.build) {
+    const m = h.build();
+    m.scale.setScalar(1.25);
+    m.position.set(x, h.showY ? h.showY : 0.74, 0.05);
+    wardGroup.add(m);
+    wardGroup.userData['m' + k] = m;
+  } else {
+    const a = part(unitBox, material(0xd9543c), wardGroup, x, 0.98, 0.05, 0.28, 0.04, 0.04);
+    a.rotation.z = Math.PI / 4;
+    const b = part(unitBox, material(0xd9543c), wardGroup, x, 0.98, 0.05, 0.28, 0.04, 0.04);
+    b.rotation.z = -Math.PI / 4;
+  }
+  return pad;
+});
+wardGroup.updateMatrixWorld(true);
+const hatPos = HATS.map((h, k) => new THREE.Vector3((k - (HATS.length - 1) / 2) * 0.6, h.showY || 1.0, 0.05).applyMatrix4(wardGroup.matrixWorld));
+
+const hatsEl = document.getElementById('hats');
+const hatPills = HATS.map((h, k) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'pill';
+  b.textContent = h.name;
+  b.addEventListener('click', () => selectHat(k));
+  hatsEl.appendChild(b);
+  return b;
+});
+
+function selectHat(i) {
+  if (!HATS[i]) i = 0;
+  hatIndex = i;
+  player.setHat(i);
+  buddy.setHat(i);
+  hatPads.forEach((p, k) => p.material.color.setHex(k === i ? padOn : padOff));
+  hatPills.forEach((b, k) => b.setAttribute('aria-pressed', String(k === i)));
+  try { localStorage.setItem('swing-park-hat', String(i)); } catch (e) { /* remembering is optional */ }
+}
+
+function pokeWardrobe(h) {
+  if (current !== lobby) return;
+  let idx = -1, bestD = 0.2;
+  for (let k = 0; k < hatPos.length; k++) {
+    const d = h.world.distanceTo(hatPos[k]);
+    if (d < bestD) { bestD = d; idx = k; }
+  }
+  if (idx !== h.nearHat) {
+    h.nearHat = idx;
+    if (idx >= 0 && idx !== hatIndex) { selectHat(idx); pulse(h); }
+  }
+}
+
+let savedHat = 0;
+try {
+  const n = parseInt(localStorage.getItem('swing-park-hat'), 10);
+  if (n >= 0 && n < HATS.length) savedHat = n;
+} catch (e) { /* no saved hat */ }
+selectHat(savedHat);
+
 /* ---------- Hands ---------- */
 const hands = [0, 1].map((i) => {
   const controller = renderer.xr.getController(i);
@@ -699,7 +1015,7 @@ const hands = [0, 1].map((i) => {
   rig.add(grip);
   const hand = {
     grip, gamepad: null, active: false, side: i === 0 ? 'left' : 'right',
-    touching: false, prev: new THREE.Vector3(), hasPrev: false, nearIdx: -1,
+    touching: false, prev: new THREE.Vector3(), hasPrev: false, nearIdx: -1, nearHat: -1, bounceCool: 0,
     eff: new THREE.Vector3(), world: new THREE.Vector3(), normal: new THREE.Vector3(),
   };
   controller.addEventListener('connected', (e) => {
@@ -755,6 +1071,7 @@ function sphereBox(p, r, b, out) {
 }
 
 // Deepest contact of a sphere against all boxes.
+let contactBox = null;
 function contact(p, r, outNormal) {
   let found = false;
   best.depth = -1;
@@ -762,10 +1079,11 @@ function contact(p, r, outNormal) {
     if (sphereBox(p, r, b, hit) && hit.depth > best.depth) {
       best.depth = hit.depth;
       best.normal.copy(hit.normal);
+      best.box = b;
       found = true;
     }
   }
-  if (found) outNormal.copy(best.normal);
+  if (found) { outNormal.copy(best.normal); contactBox = best.box; } else { contactBox = null; }
   return found;
 }
 
@@ -776,6 +1094,8 @@ let wasTouching = false;
 const delta = new THREE.Vector3();
 const bodyPos = new THREE.Vector3();
 const avg = new THREE.Vector3();
+const rideVel = new THREE.Vector3();     // speed of the moving thing you were last carried by
+let rideAge = 0;
 const headWorld = new THREE.Vector3();
 let current = null;
 let spawnOffset = 0;
@@ -796,6 +1116,46 @@ function enterArea(a) {
   for (const h of hands) { h.touching = false; h.hasPrev = false; h.nearIdx = -1; }
   portalCooldown = 1;
   runStart = null;
+  zip.state = 'ready'; zip.s = 0; zipPlace();
+  rideAge = 0;
+}
+
+// The zip line: touch the grip bar to ride; pull your hands away to let go.
+function updateZip(dt) {
+  if (current !== park) return false;
+  if (zip.state === 'returning') {
+    zip.s = Math.max(0, zip.s - 24 * dt);
+    if (zip.s === 0) zip.state = 'ready';
+  } else if (zip.state === 'ready') {
+    for (const h of hands) {
+      if (h.active && h.world.distanceTo(zip.pos) < 0.45) {
+        zip.state = 'riding';
+        zip.speed = 3;
+        pulse(h);
+        break;
+      }
+    }
+  }
+  let riding = false;
+  if (zip.state === 'riding') {
+    let near = false;
+    for (const h of hands) if (h.active && h.world.distanceTo(zip.pos) < 0.95) near = true;
+    zip.speed = Math.min(9, zip.speed + 4 * dt);
+    const ns = Math.min(zip.len, zip.s + zip.speed * dt);
+    rig.position.addScaledVector(zip.dir, ns - zip.s);
+    zip.s = ns;
+    if (!near || zip.s >= zip.len) {
+      vel.copy(zip.dir).multiplyScalar(zip.speed);   // let go: keep the speed
+      zip.state = 'returning';
+      samples.length = 0;
+      pulse(hands[0]);
+      pulse(hands[1]);
+    } else {
+      riding = true;
+    }
+  }
+  zipPlace();
+  return riding;
 }
 
 function collideBody() {
@@ -810,6 +1170,7 @@ function collideBody() {
         const vn = vel.dot(hit.normal);
         if (vn < 0) vel.addScaledVector(hit.normal, -vn);
         if (hit.normal.y > 0.7) { vel.x *= 0.92; vel.z *= 0.92; }
+        if (b.bounce && hit.normal.y > 0.7 && vel.y < b.bounce) vel.y = b.bounce;
         any = true;
       }
     }
@@ -828,10 +1189,16 @@ function step(dt) {
     for (const h of hands) {
       if (h.active && h.touching && sphereBox(h.world, HAND_RADIUS + 0.05, m.box, hit)) riding = true;
     }
-    if (riding) rig.position.add(m.delta);
+    if (riding) {
+      rig.position.add(m.delta);
+      rideVel.copy(m.delta).divideScalar(Math.max(dt, 0.001));
+      rideAge = 0.3;
+    }
   }
+  rideAge -= dt;
   const pushes = [];
   let anyTouch = false;
+  let kick = 0;
 
   for (const h of hands) {
     if (!h.active) { h.touching = false; h.hasPrev = false; continue; }
@@ -839,8 +1206,15 @@ function step(dt) {
     h.eff.copy(h.grip.position).sub(head).multiplyScalar(REACH).add(head);
     h.world.copy(h.eff).add(rig.position);
     pokeConsole(h);
+    pokeWardrobe(h);
 
     let touching = contact(h.world, HAND_RADIUS, h.normal);
+    if (h.bounceCool > 0) h.bounceCool -= dt;
+    if (touching && contactBox && contactBox.bounce) {
+      // Bounce pads launch you; they are not something to hold on to.
+      if (h.bounceCool <= 0) { kick = Math.max(kick, contactBox.bounce); h.bounceCool = 0.4; pulse(h); }
+      touching = false;
+    }
     let movement = null;
     if (h.hasPrev) {
       delta.copy(h.eff).sub(h.prev);
@@ -856,7 +1230,18 @@ function step(dt) {
     h.hasPrev = true;
   }
 
-  if (anyTouch) {
+  if (kick > 0) {
+    vel.set(vel.x * 0.5, kick, vel.z * 0.5);
+    samples.length = 0;
+    wasTouching = false;
+    anyTouch = false;
+  }
+  const zipping = updateZip(dt);
+
+  if (zipping) {
+    vel.set(0, 0, 0);
+    samples.length = 0;
+  } else if (anyTouch) {
     vel.set(0, 0, 0);
     if (pushes.length) {
       avg.set(0, 0, 0);
@@ -867,16 +1252,18 @@ function step(dt) {
       if (samples.length > SAMPLES) samples.shift();
     }
   } else {
-    if (wasTouching && samples.length) {
+    if (wasTouching && (samples.length || rideAge > 0)) {
       vel.set(0, 0, 0);
       for (const s of samples) vel.add(s);
-      vel.divideScalar(samples.length).multiplyScalar(LAUNCH_BOOST).clampLength(0, MAX_SPEED);
+      if (samples.length) vel.divideScalar(samples.length).multiplyScalar(LAUNCH_BOOST);
+      if (rideAge > 0) vel.add(rideVel);      // keep the speed of the swing or platform you let go of
+      vel.clampLength(0, MAX_SPEED);
       samples.length = 0;
     }
     vel.y -= GRAVITY * dt;
     rig.position.addScaledVector(vel, dt);
   }
-  wasTouching = anyTouch;
+  wasTouching = zipping ? false : anyTouch;
 
   collideBody();
 
@@ -977,7 +1364,7 @@ const SEND_INTERVAL = 1 / 15;   // seconds between position updates
 const STALE_MS = 6000;          // forget a gorilla that stopped sending
 let ws = null, myId = 0, roomName = '', retries = 0, retryTimer = 0, gaveUp = false;
 let sendClock = 0;
-const roster = new Map();       // everyone else in the room: id -> { name, color }
+const roster = new Map();       // everyone else in the room: id -> { name, color, hat }
 const remotes = new Map();      // gorillas currently drawn: id -> remote
 
 function setNet(text) { netEl.textContent = text; }
@@ -1008,12 +1395,17 @@ function setRemoteColor(r, idx) {
   r.furLight.color.copy(r.fur.color).lerp(white, 0.22);
 }
 
+function setRemoteHat(r, idx) {
+  r.hat = idx;
+  r.gorilla.setHat(idx);
+}
+
 function addRemote(id) {
-  const info = roster.get(id) || { name: 'Gorilla', color: 0 };
+  const info = roster.get(id) || { name: 'Gorilla', color: 0, hat: 0 };
   const fur = new THREE.MeshLambertMaterial({ color: 0x3d4350 });
   const furLight = new THREE.MeshLambertMaterial({ color: 0x5b6577 });
   const r = {
-    id, fur, furLight, color: -1, area: 'lobby', seen: performance.now(), first: true,
+    id, fur, furLight, color: -1, hat: -1, area: 'lobby', seen: performance.now(), first: true,
     gorilla: makeGorilla(fur, furLight),
     tag: makeNameTag(info.name),
     head: new THREE.Vector3(), fwd: new THREE.Vector3(0, 0, 1),
@@ -1023,6 +1415,7 @@ function addRemote(id) {
     tHands: { left: new THREE.Vector3(), right: new THREE.Vector3() },
   };
   setRemoteColor(r, info.color);
+  setRemoteHat(r, info.hat | 0);
   remotes.set(id, r);
   return r;
 }
@@ -1052,10 +1445,10 @@ function onNetMessage(m) {
     retries = 0;
     spawnOffset = ((myId % 5) - 2) * 0.9;
     roster.clear();
-    for (const p of m.players || []) roster.set(p.id, { name: p.name, color: p.color });
+    for (const p of m.players || []) roster.set(p.id, { name: p.name, color: p.color, hat: p.hat | 0 });
     showRoster();
   } else if (m.t === 'join') {
-    roster.set(m.id, { name: m.name, color: m.color });
+    roster.set(m.id, { name: m.name, color: m.color, hat: m.hat | 0 });
     showRoster();
   } else if (m.t === 'leave') {
     roster.delete(m.id);
@@ -1069,6 +1462,7 @@ function onNetMessage(m) {
     r.seen = performance.now();
     r.area = m.a;
     if (r.color !== m.c) setRemoteColor(r, m.c);
+    if (r.hat !== (m.hat | 0)) setRemoteHat(r, m.hat | 0);
     r.tHead.fromArray(m.h);
     r.tFwd.fromArray(m.f);
     r.tHands.left.fromArray(m.l);
@@ -1099,7 +1493,7 @@ function connect() {
   }
   ws = sock;
   sock.onopen = () => {
-    sock.send(JSON.stringify({ t: 'join', name: nameEl.value, room: roomEl.value, color: colorIndex }));
+    sock.send(JSON.stringify({ t: 'join', name: nameEl.value, room: roomEl.value, color: colorIndex, hat: hatIndex }));
   };
   sock.onmessage = (e) => {
     let m = null;
@@ -1145,7 +1539,7 @@ function netTick(dt, presenting) {
     if (sendClock >= SEND_INTERVAL) {
       sendClock = 0;
       ws.send(JSON.stringify({
-        t: 'p', a: current.id, c: colorIndex,
+        t: 'p', a: current.id, c: colorIndex, hat: hatIndex,
         h: toArr(headPos), f: toArr(fwd), l: toArr(pHand.left), r: toArr(pHand.right),
         tl: pTouch.left, tr: pTouch.right,
       }));
@@ -1164,7 +1558,7 @@ function netTick(dt, presenting) {
     r.hands.left.lerp(r.tHands.left, k);
     r.hands.right.lerp(r.tHands.right, k);
     r.gorilla.update(r.head, q.copy(r.fwd).normalize(), r.hands, r.touch, dt);
-    r.tag.position.set(r.head.x, r.head.y + 0.38, r.head.z);
+    r.tag.position.set(r.head.x, r.head.y + 0.52, r.head.z);
   }
 }
 
