@@ -21,8 +21,9 @@
   #chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 4px; }
   .chip { width: 30px; height: 30px; padding: 0; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.35); cursor: pointer; }
   .chip[aria-pressed="true"] { border-color: #fff; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35); }
-  #hats { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 4px; }
+  #hats, #items { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 4px; }
   .pill { font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 16px; border: 2px solid rgba(255, 255, 255, 0.3); background: rgba(255, 255, 255, 0.08); color: inherit; cursor: pointer; }
+  .pill:disabled { opacity: 0.45; cursor: default; }
   .pill[aria-pressed="true"] { border-color: #fff; background: rgba(95, 180, 156, 0.35); }
 </style>
 </head>
@@ -36,6 +37,8 @@
   <div id="chips"></div>
   <p>Hats: pick one here, or poke one at the Wardrobe in the lobby.</p>
   <div id="hats"></div>
+  <p>Held item: earn the Moon by finishing Zero G.</p>
+  <div id="items"></div>
   <form id="mp" autocomplete="off">
     <label for="name">Your name<input id="name" maxlength="12" autocomplete="off"></label>
     <label for="room">Room code (friends use the same one)<input id="room" maxlength="20" autocomplete="off"></label>
@@ -121,6 +124,7 @@ function addBox(x, y, z, w, h, d, color) {
 const MODES = [
   { name: 'SWING PARK', sub: 'Free play', color: 0x5fb49c, area: 'park' },
   { name: 'ONLY UP', sub: 'Reach the top', color: 0xb07cc6, area: 'onlyup' },
+  { name: 'ZERO G', sub: 'Float to the moon', color: 0x59d7ff, area: 'zerog' },
   { name: 'TAG', sub: 'Coming soon', color: 0xe8785a, area: null },
   { name: 'RACE', sub: 'Coming soon', color: 0xf2c14e, area: null },
 ];
@@ -413,10 +417,10 @@ build = lobby;
   kTex.colorSpace = THREE.SRGBColorSpace;
   const kMat = new THREE.MeshBasicMaterial({ map: kTex });
   const backSign = new THREE.Mesh(new THREE.PlaneGeometry(16, 4), kMat);
-  backSign.position.set(0, 5.1, -19.7);
+  backSign.position.set(0, 5.7, -19.7);
   build.group.add(backSign);
   const frontSign = new THREE.Mesh(new THREE.PlaneGeometry(16, 4), kMat);
-  frontSign.position.set(0, 5.1, 19.7);
+  frontSign.position.set(0, 5.7, 19.7);
   frontSign.rotation.y = Math.PI;
   build.group.add(frontSign);
 
@@ -474,7 +478,11 @@ camera.add(msgMesh);
 function showMessage(title, sub) {
   mg.fillStyle = 'rgba(14, 20, 32, 0.9)'; mg.fillRect(0, 0, 512, 192);
   mg.textAlign = 'center';
-  mg.fillStyle = '#f2c14e'; mg.font = 'bold 40px sans-serif'; mg.fillText(title, 256, 90);
+  mg.fillStyle = '#f2c14e';
+  let fs = 40;
+  mg.font = 'bold ' + fs + 'px sans-serif';
+  while (mg.measureText(title).width > 470 && fs > 20) { fs -= 2; mg.font = 'bold ' + fs + 'px sans-serif'; }
+  mg.fillText(title, 256, 90);
   mg.fillStyle = '#eef1f6'; mg.font = '34px sans-serif'; mg.fillText(sub, 256, 145);
   msgTex.needsUpdate = true;
   msgMesh.visible = true;
@@ -634,6 +642,172 @@ function win(pz) {
   pulse(hands[0]);
   pulse(hands[1]);
   pz.cooldown = 10;
+}
+
+
+/* ---------- Zero G ---------- */
+// The moon: used as the prize at the top and as the item you can hold.
+const moonGeo = new THREE.SphereGeometry(1, 24, 16);
+const moonMat = new THREE.MeshLambertMaterial({ color: 0xe9e6d8, emissive: 0x4a4a3c });
+const craterMat = new THREE.MeshLambertMaterial({ color: 0x9d9b8f, emissive: 0x24241e });
+const CRATERS = [[0.3, 0.5, 0.81, 0.3], [-0.55, 0.2, 0.81, 0.22], [0.1, -0.55, 0.83, 0.26], [0.65, -0.2, 0.73, 0.18], [-0.2, 0.85, 0.48, 0.16], [-0.7, -0.5, 0.5, 0.2]];
+function buildMoon(r) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(moonGeo, moonMat);
+  body.scale.setScalar(r);
+  g.add(body);
+  for (const [x, y, z, size] of CRATERS) {
+    const n = new THREE.Vector3(x, y, z).normalize();
+    const c = new THREE.Mesh(moonGeo, craterMat);
+    c.position.copy(n).multiplyScalar(r * 0.98);
+    c.scale.set(r * size, r * size, r * size * 0.18);
+    c.lookAt(n.clone().multiplyScalar(r * 4));
+    g.add(c);
+  }
+  return g;
+}
+
+const zerog = makeArea('zerog', new THREE.Vector3(-4, 0, 4), 0x070a18);
+zerog.zeroG = true;
+build = zerog;
+{
+  const S = 8, H = 10, LEVELS = 4, HS = 2.25;           // room half-size, level height, number of levels, hole half-size
+  const HOLES = [[5, -5], [-5, 5], [5, 5]];             // where each level's way up is
+  const LEVEL_COLORS = [0x4f6bd6, 0x8b5cc9, 0x3fa7a0, 0xd0a23a];
+  const WALL = 0x343c6e;
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0x59d7ff });
+  const floorY = (k) => (k === 0 ? 0 : k * H + 0.5);    // top of the floor of level k
+
+  // Outer walls, floor and the top ceiling
+  addBox(0, 20, -8.75, 19.5, 41, 1.5, WALL);
+  addBox(0, 20, 8.75, 19.5, 41, 1.5, WALL);
+  addBox(-8.75, 20, 0, 1.5, 41, 16, WALL);
+  addBox(8.75, 20, 0, 1.5, 41, 16, WALL);
+  addBox(0, -0.5, 0, 16, 1, 16, LEVEL_COLORS[0]);
+  addBox(0, 40, 0, 16, 1, 16, 0xd0a23a);
+
+  // Floors between levels, each with a hole in a different corner
+  for (let k = 0; k < LEVELS - 1; k++) {
+    const [hx, hz] = HOLES[k], yc = (k + 1) * H, col = LEVEL_COLORS[k + 1];
+    addBox((-S + hx - HS) / 2, yc, 0, hx - HS + S, 1, 2 * S, col);
+    addBox((hx + HS + S) / 2, yc, 0, S - (hx + HS), 1, 2 * S, col);
+    addBox(hx, yc, (-S + hz - HS) / 2, 2 * HS, 1, hz - HS + S, col);
+    addBox(hx, yc, (hz + HS + S) / 2, 2 * HS, 1, S - (hz + HS), col);
+    // glowing edge around the hole and a beam so you can see the way up
+    for (const [dx, dz, w, d] of [[0, -HS, 2 * HS + 0.3, 0.15], [0, HS, 2 * HS + 0.3, 0.15], [-HS, 0, 0.15, 2 * HS], [HS, 0, 0.15, 2 * HS]]) {
+      const e = new THREE.Mesh(new THREE.BoxGeometry(w, 0.1, d), glowMat);
+      e.position.set(hx + dx, yc + 0.55, hz + dz);
+      build.group.add(e);
+    }
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.1, 2.1, H - 1, 20, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x59d7ff, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false })
+    );
+    beam.position.set(hx, floorY(k) + (H - 1) / 2, hz);
+    // the beam of level k rises from its floor to the hole above it
+    build.group.add(beam);
+  }
+
+  // Floating blocks to push off, and a sliding block on the higher levels
+  for (let k = 0; k < LEVELS; k++) {
+    let seed = 1234 + k * 77;
+    const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+    const fl = floorY(k);
+    const holesHere = [];
+    if (k > 0) holesHere.push(HOLES[k - 1]);
+    if (k < LEVELS - 1) holesHere.push(HOLES[k]);
+    let placed = 0, tries = 0;
+    while (placed < 5 && tries++ < 200) {
+      const x = (rnd() - 0.5) * 12, z = (rnd() - 0.5) * 12, y = fl + 2.5 + rnd() * 5;
+      if (holesHere.some(([hx, hz]) => Math.hypot(x - hx, z - hz) < 3.6)) continue;
+      const sz = 0.9 + rnd() * 0.8;
+      addBox(x, y, z, sz, sz, sz, LEVEL_COLORS[(k + placed) % LEVELS]);
+      placed++;
+    }
+    if (k >= 2) {
+      const p = addBox(0, fl + 4.2, 0, 3, 0.6, 3, 0xe8785a);
+      build.movers.push({
+        mesh: p.mesh, box: p.box, size: p.size, base: p.mesh.position.clone(),
+        axis: new THREE.Vector3(k === 2 ? 1 : 0, 0, k === 2 ? 0 : 1), amp: 3.5, speed: 0.9, phase: k, delta: new THREE.Vector3(),
+      });
+    }
+    // level sign on the east wall
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 256;
+    const g = c.getContext('2d');
+    g.fillStyle = '#0e1420'; g.fillRect(0, 0, 512, 256);
+    g.textAlign = 'center';
+    g.fillStyle = '#59d7ff'; g.font = 'bold 64px sans-serif';
+    g.fillText(k === LEVELS - 1 ? 'MOON ROOM' : 'LEVEL ' + (k + 1) + ' / ' + LEVELS, 256, 100);
+    g.fillStyle = '#eef1f6'; g.font = '32px sans-serif';
+    g.fillText(k === LEVELS - 1 ? 'Grab the moon!' : 'Fly up the glowing hole', 256, 170);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(3, 1.5), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) }));
+    sign.position.set(7.9, fl + 4, 0);
+    sign.rotation.y = -Math.PI / 2;
+    build.group.add(sign);
+  }
+
+  // Start sign on the west wall
+  {
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 256;
+    const g = c.getContext('2d');
+    g.fillStyle = '#0e1420'; g.fillRect(0, 0, 512, 256);
+    g.textAlign = 'center';
+    g.fillStyle = '#59d7ff'; g.font = 'bold 60px sans-serif';
+    g.fillText('ZERO GRAVITY', 256, 80);
+    g.fillStyle = '#eef1f6'; g.font = '30px sans-serif';
+    g.fillText('Push off anything to fly', 256, 138);
+    g.fillText('Walls bounce you back', 256, 180);
+    g.fillText('Reach the moon at the top', 256, 222);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(3, 1.5), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) }));
+    sign.position.set(-7.9, 2.6, 2);
+    sign.rotation.y = Math.PI / 2;
+    build.group.add(sign);
+  }
+
+  // Dust in the air so you can see yourself drifting
+  {
+    let seed = 99;
+    const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+    const n = 1400, pos = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      pos[i * 3] = (rnd() - 0.5) * 15.6;
+      pos[i * 3 + 1] = 0.3 + rnd() * 39.4;
+      pos[i * 3 + 2] = (rnd() - 0.5) * 15.6;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    build.group.add(new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xbcd4ff, size: 0.07 })));
+  }
+
+  // Ways back to the lobby: one at the start, one in the moon room
+  addPortal(-5, -7.2, 0, 'LOBBY', 'Back to the hub', 0x4e8ed6, 'lobby');
+  addPortal(5, -7.2, 0, 'LOBBY', 'Back to the hub', 0x4e8ed6, 'lobby', floorY(LEVELS - 1));
+
+  // The moon prize
+  const moon = buildMoon(0.55);
+  const halo = new THREE.Mesh(moonGeo, new THREE.MeshBasicMaterial({ color: 0xdff1ff, transparent: true, opacity: 0.14, depthWrite: false }));
+  halo.scale.setScalar(0.95);
+  moon.add(halo);
+  moon.position.set(0, 35, 0);
+  build.group.add(moon);
+  build.prize = { group: moon, baseY: 35, pos: new THREE.Vector3(0, 35, 0), cooldown: 0 };
+}
+
+function winMoon(pz) {
+  let sub = 'Moon unlocked! Find it at the Wardrobe';
+  if (moonUnlocked) sub = 'You cleared Zero G again';
+  if (runStart !== null) {
+    const secs = Math.round((performance.now() - runStart) / 1000);
+    sub = (moonUnlocked ? 'Time ' : 'Moon unlocked! Time ') + Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
+  }
+  showMessage('YOU REACHED THE MOON!', sub);
+  burst(pz.pos);
+  pulse(hands[0]);
+  pulse(hands[1]);
+  pz.cooldown = 10;
+  unlockMoon();
 }
 
 /* ---------- Character ---------- */
@@ -809,7 +983,16 @@ function makeGorilla(fur = furMat, furLight = furLightMat) {
     if (h && h.build) hatHolder.add(h.build());
   }
 
-  return { update, setVisible, remove, setHat };
+  const itemHolder = new THREE.Group();        // rides on the right fist, scaled back to real size
+  itemHolder.scale.setScalar(1 / HAND_RADIUS);
+  fists.right.add(itemHolder);
+  function setItem(i) {
+    while (itemHolder.children.length) itemHolder.remove(itemHolder.children[0]);
+    const it = ITEMS[i];
+    if (it && it.build) itemHolder.add(it.build());
+  }
+
+  return { update, setVisible, remove, setHat, setItem };
 }
 
 const player = makeGorilla();   // your own body (its head stays hidden so it never blocks your view)
@@ -998,6 +1181,15 @@ function pokeWardrobe(h) {
     h.nearHat = idx;
     if (idx >= 0 && idx !== hatIndex) { selectHat(idx); pulse(h); }
   }
+  let ii = -1, bd = 0.2;
+  for (let k = 0; k < itemPos.length; k++) {
+    const d = h.world.distanceTo(itemPos[k]);
+    if (d < bd) { bd = d; ii = k; }
+  }
+  if (ii !== h.nearItem) {
+    h.nearItem = ii;
+    if (ii >= 0 && ii !== itemIndex && !(ITEMS[ii].locked && ITEMS[ii].locked())) { selectItem(ii); pulse(h); }
+  }
 }
 
 let savedHat = 0;
@@ -1007,6 +1199,129 @@ try {
 } catch (e) { /* no saved hat */ }
 selectHat(savedHat);
 
+/* ---------- Items you hold (earned) ---------- */
+let moonUnlocked = false;
+try { moonUnlocked = localStorage.getItem('swing-park-moon') === '1'; } catch (e) { /* not saved */ }
+
+function buildMoonItem() {
+  const g = new THREE.Group();
+  const m = buildMoon(0.08);
+  m.position.set(0, 0.15, 0);                    // sits on top of the fist
+  g.add(m);
+  return g;
+}
+
+// Add new items to the end. `locked` says when it cannot be used yet.
+const ITEMS = [
+  { name: 'No item', build: null },
+  { name: 'Moon', build: buildMoonItem, locked: () => !moonUnlocked },
+];
+let itemIndex = 0;
+
+const itemX = ITEMS.map((it, k) => 2.2 + k * 0.5);
+part(unitBox, material(0x2a3140), wardGroup, 2.45, 0.4, 0, 1.3, 0.8, 0.5);          // small table
+part(unitBox, material(0x1b2230), wardGroup, 2.45, 1.45, -0.22, 1.3, 0.7, 0.06);    // backboard
+const itemSignCanvas = document.createElement('canvas');
+itemSignCanvas.width = 512; itemSignCanvas.height = 270;
+const itemSignTex = new THREE.CanvasTexture(itemSignCanvas);
+itemSignTex.colorSpace = THREE.SRGBColorSpace;
+const itemSign = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.633), new THREE.MeshBasicMaterial({ map: itemSignTex }));
+itemSign.position.set(2.45, 1.45, -0.187);
+wardGroup.add(itemSign);
+
+const itemPads = [], itemModels = [], itemLocks = [];
+ITEMS.forEach((it, k) => {
+  const pad = new THREE.Mesh(unitCyl, new THREE.MeshBasicMaterial({ color: padOff }));
+  pad.scale.set(0.2, 0.02, 0.2);
+  pad.position.set(itemX[k], 0.81, 0.05);
+  wardGroup.add(pad);
+  itemPads.push(pad);
+  if (it.build) {
+    const m = it.build();
+    m.scale.setScalar(1.8);
+    m.position.set(itemX[k], 0.82, 0.05);
+    wardGroup.add(m);
+    itemModels.push(m);
+    const lock = new THREE.Group();
+    part(unitBox, material(0x6b7385), lock, 0, 0.0, 0, 0.16, 0.12, 0.05);
+    part(unitBox, material(0x6b7385), lock, -0.05, 0.09, 0, 0.02, 0.07, 0.02);
+    part(unitBox, material(0x6b7385), lock, 0.05, 0.09, 0, 0.02, 0.07, 0.02);
+    part(unitBox, material(0x6b7385), lock, 0, 0.125, 0, 0.12, 0.02, 0.02);
+    lock.position.set(itemX[k], 1.0, 0.05);
+    wardGroup.add(lock);
+    itemLocks.push(lock);
+  } else {
+    itemModels.push(null); itemLocks.push(null);
+    const a = part(unitBox, material(0xd9543c), wardGroup, itemX[k], 0.98, 0.05, 0.28, 0.04, 0.04);
+    a.rotation.z = Math.PI / 4;
+    const b = part(unitBox, material(0xd9543c), wardGroup, itemX[k], 0.98, 0.05, 0.28, 0.04, 0.04);
+    b.rotation.z = -Math.PI / 4;
+  }
+});
+wardGroup.updateMatrixWorld(true);
+const itemPos = ITEMS.map((it, k) => new THREE.Vector3(itemX[k], 1.05, 0.05).applyMatrix4(wardGroup.matrixWorld));
+
+const itemsEl = document.getElementById('items');
+const itemPills = ITEMS.map((it, k) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'pill';
+  b.addEventListener('click', () => selectItem(k));
+  itemsEl.appendChild(b);
+  return b;
+});
+
+function drawItemSign() {
+  const g = itemSignCanvas.getContext('2d');
+  g.fillStyle = '#10151f'; g.fillRect(0, 0, 512, 270);
+  g.textAlign = 'center';
+  g.fillStyle = '#f2c14e'; g.font = 'bold 80px sans-serif';
+  g.fillText('ITEMS', 256, 100);
+  g.fillStyle = '#eef1f6'; g.font = '34px sans-serif';
+  if (moonUnlocked) {
+    g.fillText('Poke one to hold it', 256, 180);
+  } else {
+    g.fillText('Finish Zero G to', 256, 170);
+    g.fillText('earn the Moon', 256, 214);
+  }
+  itemSignTex.needsUpdate = true;
+}
+
+function refreshItems() {
+  ITEMS.forEach((it, k) => {
+    const locked = !!(it.locked && it.locked());
+    if (itemModels[k]) itemModels[k].visible = !locked;
+    if (itemLocks[k]) itemLocks[k].visible = locked;
+    itemPills[k].textContent = locked ? it.name + ' (locked)' : it.name;
+    itemPills[k].disabled = locked;
+  });
+  drawItemSign();
+}
+
+function selectItem(i) {
+  if (!ITEMS[i] || (ITEMS[i].locked && ITEMS[i].locked())) i = 0;
+  itemIndex = i;
+  player.setItem(i);
+  buddy.setItem(i);
+  itemPads.forEach((p, k) => p.material.color.setHex(k === i ? padOn : padOff));
+  itemPills.forEach((b, k) => b.setAttribute('aria-pressed', String(k === i)));
+  try { localStorage.setItem('swing-park-item', String(i)); } catch (e) { /* optional */ }
+}
+
+// Only called when you reach the moon at the top of Zero G.
+function unlockMoon() {
+  if (moonUnlocked) return;
+  moonUnlocked = true;
+  try { localStorage.setItem('swing-park-moon', '1'); } catch (e) { /* optional */ }
+  refreshItems();
+  selectItem(1);
+}
+
+refreshItems();
+let savedItem = 0;
+try { savedItem = parseInt(localStorage.getItem('swing-park-item'), 10) || 0; } catch (e) { /* none */ }
+selectItem(savedItem);
+
 /* ---------- Hands ---------- */
 const hands = [0, 1].map((i) => {
   const controller = renderer.xr.getController(i);
@@ -1015,7 +1330,7 @@ const hands = [0, 1].map((i) => {
   rig.add(grip);
   const hand = {
     grip, gamepad: null, active: false, side: i === 0 ? 'left' : 'right',
-    touching: false, prev: new THREE.Vector3(), hasPrev: false, nearIdx: -1, nearHat: -1, bounceCool: 0,
+    touching: false, prev: new THREE.Vector3(), hasPrev: false, nearIdx: -1, nearHat: -1, nearItem: -1, bounceCool: 0,
     eff: new THREE.Vector3(), world: new THREE.Vector3(), normal: new THREE.Vector3(),
   };
   controller.addEventListener('connected', (e) => {
@@ -1168,8 +1483,8 @@ function collideBody() {
         rig.position.addScaledVector(hit.normal, hit.depth);
         bodyPos.addScaledVector(hit.normal, hit.depth);
         const vn = vel.dot(hit.normal);
-        if (vn < 0) vel.addScaledVector(hit.normal, -vn);
-        if (hit.normal.y > 0.7) { vel.x *= 0.92; vel.z *= 0.92; }
+        if (vn < 0) vel.addScaledVector(hit.normal, -vn * (current.zeroG ? 1.6 : 1));   // zero g: walls bounce you
+        if (!current.zeroG && hit.normal.y > 0.7) { vel.x *= 0.92; vel.z *= 0.92; }
         if (b.bounce && hit.normal.y > 0.7 && vel.y < b.bounce) vel.y = b.bounce;
         any = true;
       }
@@ -1260,7 +1575,7 @@ function step(dt) {
       vel.clampLength(0, MAX_SPEED);
       samples.length = 0;
     }
-    vel.y -= GRAVITY * dt;
+    if (!current.zeroG) vel.y -= GRAVITY * dt;
     rig.position.addScaledVector(vel, dt);
   }
   wasTouching = zipping ? false : anyTouch;
@@ -1268,6 +1583,12 @@ function step(dt) {
   collideBody();
 
   if (rig.position.y < -20 || Math.abs(rig.position.x) > 95 || Math.abs(rig.position.z) > 95) {
+    rig.position.copy(current.spawn);
+    vel.set(0, 0, 0);
+    samples.length = 0;
+  }
+
+  if (current.zeroG && (Math.abs(rig.position.x) > 10 || Math.abs(rig.position.z) > 10 || rig.position.y > 45)) {
     rig.position.copy(current.spawn);
     vel.set(0, 0, 0);
     samples.length = 0;
@@ -1286,6 +1607,19 @@ function step(dt) {
         pulse(hands[1]);
         break;
       }
+    }
+  }
+
+  // Zero G: the run timer starts when you first move, and the moon is the prize
+  if (current === zerog) {
+    if (runStart === null && vel.length() > 0.8) runStart = performance.now();
+    const pz = zerog.prize;
+    if (pz.cooldown > 0) {
+      pz.cooldown -= dt;
+    } else {
+      let got = headWorld.distanceTo(pz.pos) < 1.2;
+      for (const h of hands) if (h.active && h.world.distanceTo(pz.pos) < 1.0) got = true;
+      if (got) winMoon(pz);
     }
   }
 
@@ -1395,17 +1729,22 @@ function setRemoteColor(r, idx) {
   r.furLight.color.copy(r.fur.color).lerp(white, 0.22);
 }
 
+function setRemoteItem(r, idx) {
+  r.item = idx;
+  r.gorilla.setItem(idx);
+}
+
 function setRemoteHat(r, idx) {
   r.hat = idx;
   r.gorilla.setHat(idx);
 }
 
 function addRemote(id) {
-  const info = roster.get(id) || { name: 'Gorilla', color: 0, hat: 0 };
+  const info = roster.get(id) || { name: 'Gorilla', color: 0, hat: 0, item: 0 };
   const fur = new THREE.MeshLambertMaterial({ color: 0x3d4350 });
   const furLight = new THREE.MeshLambertMaterial({ color: 0x5b6577 });
   const r = {
-    id, fur, furLight, color: -1, hat: -1, area: 'lobby', seen: performance.now(), first: true,
+    id, fur, furLight, color: -1, hat: -1, item: -1, area: 'lobby', seen: performance.now(), first: true,
     gorilla: makeGorilla(fur, furLight),
     tag: makeNameTag(info.name),
     head: new THREE.Vector3(), fwd: new THREE.Vector3(0, 0, 1),
@@ -1416,6 +1755,7 @@ function addRemote(id) {
   };
   setRemoteColor(r, info.color);
   setRemoteHat(r, info.hat | 0);
+  setRemoteItem(r, info.item | 0);
   remotes.set(id, r);
   return r;
 }
@@ -1445,10 +1785,10 @@ function onNetMessage(m) {
     retries = 0;
     spawnOffset = ((myId % 5) - 2) * 0.9;
     roster.clear();
-    for (const p of m.players || []) roster.set(p.id, { name: p.name, color: p.color, hat: p.hat | 0 });
+    for (const p of m.players || []) roster.set(p.id, { name: p.name, color: p.color, hat: p.hat | 0, item: p.item | 0 });
     showRoster();
   } else if (m.t === 'join') {
-    roster.set(m.id, { name: m.name, color: m.color, hat: m.hat | 0 });
+    roster.set(m.id, { name: m.name, color: m.color, hat: m.hat | 0, item: m.item | 0 });
     showRoster();
   } else if (m.t === 'leave') {
     roster.delete(m.id);
@@ -1463,6 +1803,7 @@ function onNetMessage(m) {
     r.area = m.a;
     if (r.color !== m.c) setRemoteColor(r, m.c);
     if (r.hat !== (m.hat | 0)) setRemoteHat(r, m.hat | 0);
+    if (r.item !== (m.item | 0)) setRemoteItem(r, m.item | 0);
     r.tHead.fromArray(m.h);
     r.tFwd.fromArray(m.f);
     r.tHands.left.fromArray(m.l);
@@ -1493,7 +1834,7 @@ function connect() {
   }
   ws = sock;
   sock.onopen = () => {
-    sock.send(JSON.stringify({ t: 'join', name: nameEl.value, room: roomEl.value, color: colorIndex, hat: hatIndex }));
+    sock.send(JSON.stringify({ t: 'join', name: nameEl.value, room: roomEl.value, color: colorIndex, hat: hatIndex, item: itemIndex }));
   };
   sock.onmessage = (e) => {
     let m = null;
@@ -1539,7 +1880,7 @@ function netTick(dt, presenting) {
     if (sendClock >= SEND_INTERVAL) {
       sendClock = 0;
       ws.send(JSON.stringify({
-        t: 'p', a: current.id, c: colorIndex, hat: hatIndex,
+        t: 'p', a: current.id, c: colorIndex, hat: hatIndex, item: itemIndex,
         h: toArr(headPos), f: toArr(fwd), l: toArr(pHand.left), r: toArr(pHand.right),
         tl: pTouch.left, tr: pTouch.right,
       }));
