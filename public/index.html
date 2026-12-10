@@ -37,7 +37,7 @@
   <div id="chips"></div>
   <p>Hats: pick one here, or poke one at the Wardrobe in the lobby.</p>
   <div id="hats"></div>
-  <p>Held item: earn the Moon by finishing Zero G.</p>
+  <p>Held items: you unlock these by playing.</p>
   <div id="items"></div>
   <form id="mp" autocomplete="off">
     <label for="name">Your name<input id="name" maxlength="12" autocomplete="off"></label>
@@ -814,6 +814,7 @@ function winMoon(pz) {
 
 /* ---------- Character ---------- */
 const UP = new THREE.Vector3(0, 1, 0);
+const AIM_REF = new THREE.Vector3(0, 0, -1);   // the way a held item points before it is turned
 const furMat = new THREE.MeshLambertMaterial({ color: 0x3d4350 });
 const furLightMat = new THREE.MeshLambertMaterial({ color: 0x5b6577 });
 const skinMat = new THREE.MeshLambertMaterial({ color: 0xd9b08c });
@@ -942,6 +943,7 @@ function makeGorilla(fur = furMat, furLight = furLightMat) {
   // headPos: world position of the head. fwd: direction the head faces.
   // handPos / touching: per side, world position of each fist and whether it is pushing.
   function update(headPos, fwd, handPos, touching, dt) {
+    if (aim) itemHolder.quaternion.setFromUnitVectors(AIM_REF, aim);
     if (Math.hypot(fwd.x, fwd.z) > 0.25) {
       const target = Math.atan2(fwd.x, fwd.z);
       const diff = Math.atan2(Math.sin(target - yaw), Math.cos(target - yaw));
@@ -988,17 +990,21 @@ function makeGorilla(fur = furMat, furLight = furLightMat) {
   const itemHolder = new THREE.Group();        // rides on the right fist, scaled back to real size
   itemHolder.scale.setScalar(1 / HAND_RADIUS);
   fists.right.add(itemHolder);
+  let aim = null;
+  function setAim(v) { aim = v; }
+  function setItemSide(side) { fists[side].add(itemHolder); }
   function setItem(i) {
     while (itemHolder.children.length) itemHolder.remove(itemHolder.children[0]);
     const it = ITEMS[i];
     if (it && it.build) itemHolder.add(it.build());
   }
 
-  return { update, setVisible, remove, setHat, setItem };
+  return { update, setVisible, remove, setHat, setItem, setAim, setItemSide };
 }
 
 const player = makeGorilla();   // your own body (its head stays hidden so it never blocks your view)
 const buddy = makeGorilla();    // the gorilla in the mirror
+buddy.setItemSide('left');      // a mirror swaps left and right
 
 /* ---------- Color computer ---------- */
 const COLORS = [
@@ -1205,6 +1211,28 @@ selectHat(savedHat);
 let moonUnlocked = false;
 try { moonUnlocked = localStorage.getItem('swing-park-moon') === '1'; } catch (e) { /* not saved */ }
 
+let cannonUnlocked = false;
+try { cannonUnlocked = localStorage.getItem('swing-park-cannon') === '1'; } catch (e) { /* not saved */ }
+
+const cannonDarkMat = new THREE.MeshLambertMaterial({ color: 0x2b2f38 });
+const cannonGreenMat = new THREE.MeshLambertMaterial({ color: 0x7cc43f });
+const cannonBrownMat = new THREE.MeshLambertMaterial({ color: 0x8a6a3c });
+// A little cannon that shoots kiwis. The barrel points along -z (where you aim).
+function buildCannon() {
+  const g = new THREE.Group();
+  const inner = new THREE.Group();
+  inner.position.y = 0.1;
+  g.add(inner);
+  part(unitBox, cannonDarkMat, inner, 0, 0.02, 0.0, 0.08, 0.08, 0.16);                 // body
+  part(unitBox, cannonBrownMat, inner, 0, -0.04, 0.05, 0.04, 0.1, 0.04);               // handle
+  const barrel = part(unitCyl, cannonDarkMat, inner, 0, 0.03, -0.15, 0.035, 0.22, 0.035);
+  barrel.rotation.x = Math.PI / 2;
+  const ring = part(unitCyl, cannonGreenMat, inner, 0, 0.03, -0.25, 0.048, 0.03, 0.048);
+  ring.rotation.x = Math.PI / 2;
+  part(unitSphere, cannonGreenMat, inner, 0, 0.075, 0.0, 0.03, 0.03, 0.03);              // little kiwi on top
+  return g;
+}
+
 function buildMoonItem() {
   const g = new THREE.Group();
   const m = buildMoon(0.08);
@@ -1217,10 +1245,12 @@ function buildMoonItem() {
 const ITEMS = [
   { name: 'No item', build: null },
   { name: 'Moon', build: buildMoonItem, locked: () => !moonUnlocked },
+  { name: 'Kiwi Cannon', build: buildCannon, locked: () => !cannonUnlocked },
 ];
 let itemIndex = 0;
 
-const itemX = ITEMS.map((it, k) => 2.2 + k * 0.5);
+const itemX = ITEMS.map((it, k) => 2.05 + k * 0.4);
+const CANNON = 2;                                  // its place in ITEMS
 part(unitBox, material(0x2a3140), wardGroup, 2.45, 0.4, 0, 1.3, 0.8, 0.5);          // small table
 part(unitBox, material(0x1b2230), wardGroup, 2.45, 1.45, -0.22, 1.3, 0.7, 0.06);    // backboard
 const itemSignCanvas = document.createElement('canvas');
@@ -1234,7 +1264,7 @@ wardGroup.add(itemSign);
 const itemPads = [], itemModels = [], itemLocks = [];
 ITEMS.forEach((it, k) => {
   const pad = new THREE.Mesh(unitCyl, new THREE.MeshBasicMaterial({ color: padOff }));
-  pad.scale.set(0.2, 0.02, 0.2);
+  pad.scale.set(0.17, 0.02, 0.17);
   pad.position.set(itemX[k], 0.81, 0.05);
   wardGroup.add(pad);
   itemPads.push(pad);
@@ -1242,6 +1272,7 @@ ITEMS.forEach((it, k) => {
     const m = it.build();
     m.scale.setScalar(1.8);
     m.position.set(itemX[k], 0.82, 0.05);
+    m.rotation.y = Math.PI;                       // face the player
     wardGroup.add(m);
     itemModels.push(m);
     const lock = new THREE.Group();
@@ -1280,12 +1311,8 @@ function drawItemSign() {
   g.fillStyle = '#f2c14e'; g.font = 'bold 80px sans-serif';
   g.fillText('ITEMS', 256, 100);
   g.fillStyle = '#eef1f6'; g.font = '34px sans-serif';
-  if (moonUnlocked) {
-    g.fillText('Poke one to hold it', 256, 180);
-  } else {
-    g.fillText('Finish Zero G to', 256, 170);
-    g.fillText('earn the Moon', 256, 214);
-  }
+  g.fillText('Poke one to hold it', 256, 170);
+  if (ITEMS.some((it) => it.locked && it.locked())) g.fillText('Some are still locked', 256, 214);
   itemSignTex.needsUpdate = true;
 }
 
@@ -1324,6 +1351,41 @@ let savedItem = 0;
 try { savedItem = parseInt(localStorage.getItem('swing-park-item'), 10) || 0; } catch (e) { /* none */ }
 selectItem(savedItem);
 
+/* ---------- The hidden Kiwi Cannon ---------- */
+const cannonPickup = new THREE.Group();
+{
+  const stand = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.9, 0.5), material(0x6b4f2f));
+  stand.position.set(0, 0.45, 0);
+  cannonPickup.add(stand);
+  const top = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.06, 0.6), material(0x7cc43f));
+  top.position.set(0, 0.93, 0);
+  cannonPickup.add(top);
+  const spin = new THREE.Group();
+  const c = buildCannon();
+  c.scale.setScalar(2.6);
+  spin.add(c);
+  spin.position.set(0, 0.95, 0);
+  cannonPickup.add(spin);
+  cannonPickup.userData.spin = spin;
+  cannonPickup.position.set(14, 0, -17.2);        // out the back of the blue tower
+  cannonPickup.visible = !cannonUnlocked;
+  areas.park.group.add(cannonPickup);
+}
+const cannonPoint = new THREE.Vector3(14, 1.45, -17.2);
+
+function unlockCannon() {
+  if (cannonUnlocked) return;
+  cannonUnlocked = true;
+  try { localStorage.setItem('swing-park-cannon', '1'); } catch (e) { /* optional */ }
+  cannonPickup.visible = false;
+  refreshItems();
+  selectItem(CANNON);
+  showMessage('YOU FOUND THE KIWI CANNON!', 'Squeeze the trigger to shoot');
+  burst(cannonPoint);
+  pulse(hands[0]);
+  pulse(hands[1]);
+}
+
 /* ---------- Hands ---------- */
 const hands = [0, 1].map((i) => {
   const controller = renderer.xr.getController(i);
@@ -1331,8 +1393,8 @@ const hands = [0, 1].map((i) => {
   rig.add(controller);
   rig.add(grip);
   const hand = {
-    grip, gamepad: null, active: false, side: i === 0 ? 'left' : 'right',
-    touching: false, prev: new THREE.Vector3(), hasPrev: false, nearIdx: -1, nearHat: -1, nearItem: -1, bounceCool: 0,
+    grip, controller, gamepad: null, active: false, side: i === 0 ? 'left' : 'right',
+    touching: false, prev: new THREE.Vector3(), hasPrev: false, nearIdx: -1, nearHat: -1, nearItem: -1, fireCool: 0, aim: new THREE.Vector3(0, 0, -1), bounceCool: 0,
     eff: new THREE.Vector3(), world: new THREE.Vector3(), normal: new THREE.Vector3(),
   };
   controller.addEventListener('connected', (e) => {
@@ -1404,6 +1466,64 @@ function contact(p, r, outNormal) {
   return found;
 }
 
+
+/* ---------- Kiwi shots ---------- */
+const shots = [];
+const shotGeo = new THREE.SphereGeometry(1, 10, 8);
+const shotMat = new THREE.MeshLambertMaterial({ color: 0x8a6a3c, emissive: 0x2a2010 });
+const splatGeo = new THREE.BoxGeometry(0.035, 0.035, 0.035);
+const splatMat = new THREE.MeshBasicMaterial({ color: 0x7cc43f });
+
+function spawnShot(o, d) {
+  if (shots.length >= 60) { const old = shots.shift(); scene.remove(old.mesh); }
+  const m = new THREE.Mesh(shotGeo, shotMat);
+  m.scale.set(0.06, 0.05, 0.05);
+  m.position.copy(o);
+  scene.add(m);
+  shots.push({ mesh: m, vel: d.clone().multiplyScalar(14), life: 4 });
+}
+
+function clearShots() {
+  for (const s of shots) scene.remove(s.mesh);
+  shots.length = 0;
+}
+
+function splat(p) {
+  for (let i = 0; i < 8; i++) {
+    const m = new THREE.Mesh(splatGeo, splatMat);
+    m.position.copy(p);
+    scene.add(m);
+    bursts.push({ mesh: m, vel: new THREE.Vector3((Math.random() - 0.5) * 2.5, Math.random() * 2, (Math.random() - 0.5) * 2.5), life: 0.6 });
+  }
+}
+
+function updateShots(dt) {
+  for (let i = shots.length - 1; i >= 0; i--) {
+    const s = shots[i];
+    s.life -= dt;
+    if (!current.zeroG) s.vel.y -= 6 * dt;
+    s.mesh.position.addScaledVector(s.vel, dt);
+    let dead = s.life <= 0;
+    if (!dead) {
+      for (const b of boxes) {
+        if (sphereBox(s.mesh.position, 0.06, b, hit)) { splat(s.mesh.position); dead = true; break; }
+      }
+    }
+    if (dead) { scene.remove(s.mesh); shots.splice(i, 1); }
+  }
+}
+
+const shotO = new THREE.Vector3(), shotD = new THREE.Vector3();
+function fireCannon(h) {
+  shotD.copy(h.aim).normalize();
+  shotO.copy(h.world).addScaledVector(shotD, 0.4);
+  spawnShot(shotO, shotD);
+  pulse(h);
+  if (ws && ws.readyState === 1 && myId) {
+    ws.send(JSON.stringify({ t: 'shot', a: current.id, o: toArr(shotO), d: toArr(shotD) }));
+  }
+}
+
 /* ---------- Movement ---------- */
 const vel = new THREE.Vector3();
 const samples = [];
@@ -1435,6 +1555,7 @@ function enterArea(a) {
   runStart = null;
   zip.state = 'ready'; zip.s = 0; zipPlace();
   rideAge = 0;
+  clearShots();
 }
 
 // The zip line: touch the grip bar to ride; pull your hands away to let go.
@@ -1522,6 +1643,7 @@ function step(dt) {
     // Virtual hand = real hand, stretched away from the head by REACH.
     h.eff.copy(h.grip.position).sub(head).multiplyScalar(REACH).add(head);
     h.world.copy(h.eff).add(rig.position);
+    h.aim.set(0, 0, -1).applyQuaternion(h.controller.quaternion);
     pokeConsole(h);
     pokeWardrobe(h);
 
@@ -1552,6 +1674,25 @@ function step(dt) {
     samples.length = 0;
     wasTouching = false;
     anyTouch = false;
+  }
+  // Kiwi Cannon: hold the trigger on your right hand to shoot
+  if (itemIndex === CANNON) {
+    for (const h of hands) {
+      h.fireCool -= dt;
+      const trig = h.gamepad && h.gamepad.buttons && h.gamepad.buttons[0];
+      if (h.active && h.side === 'right' && trig && trig.pressed && h.fireCool <= 0) {
+        h.fireCool = 0.18;
+        fireCannon(h);
+      }
+    }
+  }
+  updateShots(dt);
+  // The hidden cannon on its stand
+  if (current === park && cannonPickup.visible) {
+    cannonPickup.userData.spin.rotation.y += dt * 1.6;
+    let near = camera.position.clone().add(rig.position).distanceTo(cannonPoint) < 1.0;
+    for (const h of hands) if (h.active && h.world.distanceTo(cannonPoint) < 0.7) near = true;
+    if (near) unlockCannon();
   }
   const zipping = updateZip(dt);
 
@@ -1646,6 +1787,7 @@ const bHand = { left: new THREE.Vector3(), right: new THREE.Vector3() };
 const pTouch = { left: false, right: false };
 const noTouch = { left: false, right: false };
 const headPos = new THREE.Vector3(), fwd = new THREE.Vector3();
+const myAim = new THREE.Vector3(0, 0, -1), buddyAim = new THREE.Vector3(0, 0, -1);
 const bHead = new THREE.Vector3(), bFwd = new THREE.Vector3();
 let idle = 0;
 
@@ -1662,6 +1804,11 @@ function updateVisuals(presenting, dt) {
       pHand[h.side].copy(h.world);
       pTouch[h.side] = h.touching;
     }
+    const rh = hands.find((h) => h.side === 'right' && h.active);
+    myAim.copy(rh ? rh.aim : fwd).normalize();
+    buddyAim.set(myAim.x, myAim.y, -myAim.z);
+    player.setAim(myAim);
+    buddy.setAim(buddyAim);
     player.setVisible(true, false);
     player.update(headPos, fwd, pHand, pTouch, dt);
 
@@ -1753,7 +1900,7 @@ function addRemote(id) {
   const fur = new THREE.MeshLambertMaterial({ color: 0x3d4350 });
   const furLight = new THREE.MeshLambertMaterial({ color: 0x5b6577 });
   const r = {
-    id, fur, furLight, color: -1, hat: -1, item: -1, area: 'lobby', seen: performance.now(), first: true,
+    id, fur, furLight, color: -1, hat: -1, item: -1, aim: new THREE.Vector3(0, 0, -1), area: 'lobby', seen: performance.now(), first: true,
     gorilla: makeGorilla(fur, furLight),
     tag: makeNameTag(info.name),
     head: new THREE.Vector3(), fwd: new THREE.Vector3(0, 0, 1),
@@ -1803,6 +1950,12 @@ function onNetMessage(m) {
     roster.delete(m.id);
     removeRemote(m.id);
     showRoster();
+  } else if (m.t === 'shot') {
+    const r = remotes.get(m.id);
+    if (r && m.a === current.id && Array.isArray(m.o) && Array.isArray(m.d)) {
+      const o = new THREE.Vector3().fromArray(m.o), d = new THREE.Vector3().fromArray(m.d);
+      if (d.lengthSq() > 0.01) spawnShot(o, d.normalize());
+    }
   } else if (m.t === 'full') {
     gaveUp = true;
     setNet(m.why === 'room' ? 'That room is full (8 players). Try another room code.' : 'The server is busy. Try again later.');
@@ -1817,6 +1970,7 @@ function onNetMessage(m) {
     r.tFwd.fromArray(m.f);
     r.tHands.left.fromArray(m.l);
     r.tHands.right.fromArray(m.r);
+    if (Array.isArray(m.ar)) { r.aim.fromArray(m.ar); if (r.aim.lengthSq() > 0.01) r.aim.normalize(); else r.aim.set(0, 0, -1); }
     r.touch.left = !!m.tl;
     r.touch.right = !!m.tr;
     if (r.first) {
@@ -1891,7 +2045,7 @@ function netTick(dt, presenting) {
       ws.send(JSON.stringify({
         t: 'p', a: current.id, c: colorIndex, hat: hatIndex, item: itemIndex,
         h: toArr(headPos), f: toArr(fwd), l: toArr(pHand.left), r: toArr(pHand.right),
-        tl: pTouch.left, tr: pTouch.right,
+        tl: pTouch.left, tr: pTouch.right, ar: toArr(myAim),
       }));
     }
   }
@@ -1907,6 +2061,7 @@ function netTick(dt, presenting) {
     r.fwd.lerp(r.tFwd, k);
     r.hands.left.lerp(r.tHands.left, k);
     r.hands.right.lerp(r.tHands.right, k);
+    r.gorilla.setAim(r.aim);
     r.gorilla.update(r.head, q.copy(r.fwd).normalize(), r.hands, r.touch, dt);
     r.tag.position.set(r.head.x, r.head.y + 0.52, r.head.z);
   }
