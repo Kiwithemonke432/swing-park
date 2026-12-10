@@ -102,15 +102,16 @@ wss.on('connection', (ws) => {
       }
       if (r.size >= MAX_PER_ROOM) { send(ws, { t: 'full', why: 'room' }); ws.close(); return; }
       const color = Number.isInteger(msg.color) && msg.color >= 0 && msg.color < 8 ? msg.color : 0;
-      me = { id: nextId++, name: cleanText(msg.name, 12, 'Gorilla'), color, ws };
+      const hat = Number.isInteger(msg.hat) && msg.hat >= 0 && msg.hat < 16 ? msg.hat : 0;
+      me = { id: nextId++, name: cleanText(msg.name, 12, 'Gorilla'), color, hat, ws };
       room = r;
       roomCode = code;
       send(ws, {
         t: 'hello', id: me.id, room: code,
-        players: [...r.values()].map((c) => ({ id: c.id, name: c.name, color: c.color })),
+        players: [...r.values()].map((c) => ({ id: c.id, name: c.name, color: c.color, hat: c.hat })),
       });
       r.set(me.id, me);
-      broadcast(r, { t: 'join', id: me.id, name: me.name, color: me.color }, me.id);
+      broadcast(r, { t: 'join', id: me.id, name: me.name, color: me.color, hat: me.hat }, me.id);
       return;
     }
 
@@ -121,7 +122,9 @@ wss.on('connection', (ws) => {
       if (!h || !f || !l || !r || !AREAS.has(msg.a)) return;
       const color = Number.isInteger(msg.c) && msg.c >= 0 && msg.c < 8 ? msg.c : me.color;
       me.color = color;
-      broadcast(room, { t: 'p', id: me.id, a: msg.a, c: color, h, f, l, r, tl: !!msg.tl, tr: !!msg.tr }, me.id);
+      const hat = Number.isInteger(msg.hat) && msg.hat >= 0 && msg.hat < 16 ? msg.hat : me.hat;
+      me.hat = hat;
+      broadcast(room, { t: 'p', id: me.id, a: msg.a, c: color, hat, h, f, l, r, tl: !!msg.tl, tr: !!msg.tr }, me.id);
     }
   });
 
