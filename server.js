@@ -43,7 +43,7 @@ const server = http.createServer((req, res) => {
 const rooms = new Map();   // room code -> Map(id -> client)
 let nextId = 1;
 
-const AREAS = new Set(['lobby', 'park', 'onlyup']);
+const AREAS = new Set(['lobby', 'park', 'onlyup', 'zerog']);
 
 function cleanText(v, max, fallback) {
   const t = String(v == null ? '' : v).replace(/[^\p{L}\p{N}\x20_-]/gu, '').trim().slice(0, max);
@@ -103,15 +103,16 @@ wss.on('connection', (ws) => {
       if (r.size >= MAX_PER_ROOM) { send(ws, { t: 'full', why: 'room' }); ws.close(); return; }
       const color = Number.isInteger(msg.color) && msg.color >= 0 && msg.color < 8 ? msg.color : 0;
       const hat = Number.isInteger(msg.hat) && msg.hat >= 0 && msg.hat < 16 ? msg.hat : 0;
-      me = { id: nextId++, name: cleanText(msg.name, 12, 'Gorilla'), color, hat, ws };
+      const item = Number.isInteger(msg.item) && msg.item >= 0 && msg.item < 16 ? msg.item : 0;
+      me = { id: nextId++, name: cleanText(msg.name, 12, 'Gorilla'), color, hat, item, ws };
       room = r;
       roomCode = code;
       send(ws, {
         t: 'hello', id: me.id, room: code,
-        players: [...r.values()].map((c) => ({ id: c.id, name: c.name, color: c.color, hat: c.hat })),
+        players: [...r.values()].map((c) => ({ id: c.id, name: c.name, color: c.color, hat: c.hat, item: c.item })),
       });
       r.set(me.id, me);
-      broadcast(r, { t: 'join', id: me.id, name: me.name, color: me.color, hat: me.hat }, me.id);
+      broadcast(r, { t: 'join', id: me.id, name: me.name, color: me.color, hat: me.hat, item: me.item }, me.id);
       return;
     }
 
@@ -124,7 +125,9 @@ wss.on('connection', (ws) => {
       me.color = color;
       const hat = Number.isInteger(msg.hat) && msg.hat >= 0 && msg.hat < 16 ? msg.hat : me.hat;
       me.hat = hat;
-      broadcast(room, { t: 'p', id: me.id, a: msg.a, c: color, hat, h, f, l, r, tl: !!msg.tl, tr: !!msg.tr }, me.id);
+      const item = Number.isInteger(msg.item) && msg.item >= 0 && msg.item < 16 ? msg.item : me.item;
+      me.item = item;
+      broadcast(room, { t: 'p', id: me.id, a: msg.a, c: color, hat, item, h, f, l, r, tl: !!msg.tl, tr: !!msg.tr }, me.id);
     }
   });
 
