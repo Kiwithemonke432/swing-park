@@ -127,7 +127,15 @@ wss.on('connection', (ws) => {
       me.hat = hat;
       const item = Number.isInteger(msg.item) && msg.item >= 0 && msg.item < 16 ? msg.item : me.item;
       me.item = item;
-      broadcast(room, { t: 'p', id: me.id, a: msg.a, c: color, hat, item, h, f, l, r, tl: !!msg.tl, tr: !!msg.tr }, me.id);
+      const ar = msg.ar ? vec3(msg.ar) : null;
+      broadcast(room, { t: 'p', id: me.id, a: msg.a, c: color, hat, item, h, f, l, r, ar: ar || undefined, tl: !!msg.tl, tr: !!msg.tr }, me.id);
+      return;
+    }
+
+    if (msg.t === 'shot') {
+      const o = vec3(msg.o), d = vec3(msg.d);
+      if (!o || !d || !AREAS.has(msg.a)) return;
+      broadcast(room, { t: 'shot', id: me.id, a: msg.a, o, d }, me.id);
     }
   });
 
