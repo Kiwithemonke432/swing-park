@@ -167,6 +167,191 @@ function addPortal(x, z, rotY, title, sub, hex, target, y = 0) {
   build.portals.push({ target, center: new THREE.Vector3(x, y + 1.4, z), radius: 1.0 });
 }
 
+/* ---------- Christmas helpers ---------- */
+const CHRISTMAS = true;     // set to false to turn off the decorations, snow and Santa hat colors
+const xmasMat = (hex) => new THREE.MeshLambertMaterial({ color: hex });
+const sphereG = new THREE.SphereGeometry(1, 12, 8);
+const coneG = new THREE.ConeGeometry(1, 1, 16);
+const cylG = new THREE.CylinderGeometry(1, 1, 1, 16);
+const boxG = new THREE.BoxGeometry(1, 1, 1);
+const treeGreen = xmasMat(0x1f7a3a), treeGreen2 = xmasMat(0x2a8f45);
+const snowMat = xmasMat(0xf4f8fc), woodMat = xmasMat(0x6b4a2b), redMat = xmasMat(0xc4232c);
+const starMat = new THREE.MeshBasicMaterial({ color: 0xffd84a });
+const BULB_COLORS = [0xff3b30, 0x35d65b];
+let xs = 4242;
+const xr = () => (xs = (xs * 1664525 + 1013904223) >>> 0) / 4294967296;
+
+function xm(geo, mat, parent, x, y, z, sx, sy, sz) {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  m.scale.set(sx, sy === undefined ? sx : sy, sz === undefined ? sx : sz);
+  parent.add(m);
+  return m;
+}
+
+// Lots of little glowing bulbs drawn in one go: list of { x, y, z, r, c }
+function makeBulbSet(list, parent) {
+  const im = new THREE.InstancedMesh(sphereG, new THREE.MeshBasicMaterial({ color: 0xffffff }), list.length);
+  const m4 = new THREE.Matrix4(), col = new THREE.Color();
+  const q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3();
+  list.forEach((b, i) => {
+    p.set(b.x, b.y, b.z);
+    sc.set(b.r, b.r * 1.35, b.r);
+    m4.compose(p, q, sc);
+    im.setMatrixAt(i, m4);
+    im.setColorAt(i, col.setHex(b.c));
+  });
+  im.instanceMatrix.needsUpdate = true;
+  if (im.instanceColor) im.instanceColor.needsUpdate = true;
+  im.frustumCulled = false;
+  parent.add(im);
+  return im;
+}
+
+const starShape = new THREE.Shape();
+for (let i = 0; i < 10; i++) {
+  const a = (i * Math.PI) / 5 - Math.PI / 2, r = i % 2 ? 0.14 : 0.32;
+  if (i === 0) starShape.moveTo(Math.cos(a) * r, Math.sin(a) * r); else starShape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+}
+starShape.closePath();
+const starGeo = new THREE.ExtrudeGeometry(starShape, { depth: 0.1, bevelEnabled: false });
+starGeo.translate(0, 0, -0.05);
+
+// A Christmas tree about 5.4 m tall. `full` adds ornaments and lights, `snowy` adds snow on the branches.
+const TREE_LAYERS = [[1.8, 1.5, 0.9], [1.45, 1.4, 1.9], [1.1, 1.3, 2.9], [0.75, 1.2, 3.8]];   // radius, height, base y
+function buildTree(full, snowy) {
+  const g = new THREE.Group();
+  const bulbs = [];
+  xm(cylG, woodMat, g, 0, 0.45, 0, 0.28, 0.9, 0.28);
+  TREE_LAYERS.forEach(([r, h, y], i) => {
+    xm(coneG, i % 2 ? treeGreen2 : treeGreen, g, 0, y + h / 2, 0, r, h, r);
+    if (snowy) xm(coneG, snowMat, g, 0, y + h * 0.74, 0, r * 0.6, h * 0.52, r * 0.6);
+  });
+  const star = new THREE.Mesh(starGeo, starMat);
+  star.position.set(0, 5.2, 0);
+  g.add(star);
+  if (full) {
+    const orn = [0xe8412f, 0xf2c14e, 0x4e8ed6, 0xb07cc6, 0xe39ab5];
+    for (let k = 0; k < 18; k++) {
+      const [r, h, y] = TREE_LAYERS[Math.floor(xr() * 4)];
+      const f = 0.12 + xr() * 0.55, a = xr() * Math.PI * 2, rr = r * (1 - f) + 0.05;
+      bulbs.push({ x: Math.cos(a) * rr, y: y + f * h, z: Math.sin(a) * rr, r: 0.1, c: orn[k % orn.length] });
+    }
+    for (let k = 0; k < 30; k++) {
+      const t = k / 30, y = 1.0 + t * 4.0, a = t * Math.PI * 9;
+      let rad = 0;
+      for (const [r, h, by] of TREE_LAYERS) if (y >= by && y <= by + h) rad = Math.max(rad, r * (1 - (y - by) / h));
+      bulbs.push({ x: Math.cos(a) * (rad + 0.08), y, z: Math.sin(a) * (rad + 0.08), r: 0.055, c: k % 2 ? 0x35d65b : 0xff3b30 });
+    }
+  }
+  return { group: g, bulbs };
+}
+
+function buildPresent(sx, sy, sz, color, ribbon) {
+  const g = new THREE.Group();
+  xm(boxG, xmasMat(color), g, 0, sy / 2, 0, sx, sy, sz);
+  const rib = xmasMat(ribbon);
+  xm(boxG, rib, g, 0, sy / 2, 0, sx * 1.04, sy * 1.02, sz * 0.16);
+  xm(boxG, rib, g, 0, sy / 2, 0, sx * 0.16, sy * 1.02, sz * 1.04);
+  xm(sphereG, rib, g, -sx * 0.12, sy + 0.05, 0, 0.09, 0.06, 0.07);
+  xm(sphereG, rib, g, sx * 0.12, sy + 0.05, 0, 0.09, 0.06, 0.07);
+  return g;
+}
+
+// Candy cane: a tube that goes up and hooks over (the hook points toward +x).
+let caneTex = null;
+function buildCane(h, r) {
+  if (!caneTex) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d');
+    g.fillStyle = '#f7f2f2'; g.fillRect(0, 0, 128, 128);
+    g.fillStyle = '#d8232f';
+    for (let k = 0; k < 6; k++) {
+      g.beginPath();
+      g.moveTo(k * 64, 0); g.lineTo(k * 64 + 32, 0); g.lineTo(k * 64 + 32 - 128, 128); g.lineTo(k * 64 - 128, 128);
+      g.fill();
+    }
+    caneTex = new THREE.CanvasTexture(c);
+    caneTex.wrapS = caneTex.wrapT = THREE.RepeatWrapping;
+    caneTex.colorSpace = THREE.SRGBColorSpace;
+  }
+  const hr = h * 0.18, pts = [];
+  for (let i = 0; i <= 6; i++) pts.push(new THREE.Vector3(0, (h * i) / 6, 0));
+  for (let i = 1; i <= 10; i++) {
+    const a = (i / 10) * Math.PI;
+    pts.push(new THREE.Vector3(hr - hr * Math.cos(a), h + hr * Math.sin(a), 0));
+  }
+  const tex = caneTex.clone();
+  tex.needsUpdate = true;
+  tex.repeat.set((h * 1.6) / (r * 5), 1);
+  return new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 90, r, 10, false), new THREE.MeshLambertMaterial({ map: tex }));
+}
+
+function buildSnowman() {
+  const g = new THREE.Group();
+  xm(sphereG, snowMat, g, 0, 0.75, 0, 0.78);
+  xm(sphereG, snowMat, g, 0, 1.85, 0, 0.56);
+  xm(sphereG, snowMat, g, 0, 2.7, 0, 0.42);
+  const coal = xmasMat(0x15161a);
+  xm(sphereG, coal, g, -0.14, 2.78, 0.37, 0.05);
+  xm(sphereG, coal, g, 0.14, 2.78, 0.37, 0.05);
+  for (let i = 0; i < 4; i++) xm(sphereG, coal, g, 0, 2.55 + i * 0.0, 0.34, 0.0);   // (mouth below)
+  for (let i = -2; i <= 2; i++) xm(sphereG, coal, g, i * 0.07, 2.55 - Math.abs(i) * 0.02, 0.4, 0.025);
+  for (let i = 0; i < 3; i++) xm(sphereG, coal, g, 0, 1.95 - i * 0.28, 0.55, 0.05);
+  const nose = xm(coneG, xmasMat(0xf08a24), g, 0, 2.68, 0.58, 0.07, 0.35, 0.07);
+  nose.rotation.x = Math.PI / 2;
+  const scarf = xm(new THREE.TorusGeometry(1, 0.2, 8, 20), redMat, g, 0, 2.3, 0, 0.42, 0.42, 0.42);
+  scarf.rotation.x = Math.PI / 2;
+  xm(cylG, xmasMat(0x15161a), g, 0, 3.08, 0, 0.3, 0.34, 0.3);
+  xm(cylG, xmasMat(0x15161a), g, 0, 2.93, 0, 0.45, 0.04, 0.45);
+  for (const side of [-1, 1]) {
+    const arm = xm(cylG, woodMat, g, side * 0.85, 1.95, 0, 0.03, 0.9, 0.03);
+    arm.rotation.z = side * -1.0;
+  }
+  return g;
+}
+
+function buildWreath() {
+  const g = new THREE.Group();
+  xm(new THREE.TorusGeometry(1, 0.22, 8, 24), treeGreen, g, 0, 0, 0, 0.6, 0.6, 0.6);
+  for (let i = 0; i < 8; i++) {
+    const a = i * 0.8 + 0.3;
+    xm(sphereG, redMat, g, Math.cos(a) * 0.6, Math.sin(a) * 0.6, 0.12, 0.05);
+  }
+  const b1 = xm(boxG, redMat, g, -0.14, -0.58, 0.14, 0.28, 0.1, 0.04); b1.rotation.z = 0.5;
+  const b2 = xm(boxG, redMat, g, 0.14, -0.58, 0.14, 0.28, 0.1, 0.04); b2.rotation.z = -0.5;
+  xm(sphereG, redMat, g, 0, -0.58, 0.16, 0.07);
+  return g;
+}
+
+// Snow falling around you outside (Swing Park and Only Up)
+const SNOW_N = 900;
+const snowPos = new Float32Array(SNOW_N * 3), snowSpeed = new Float32Array(SNOW_N);
+for (let i = 0; i < SNOW_N; i++) {
+  snowPos[i * 3] = (xr() - 0.5) * 36;
+  snowPos[i * 3 + 1] = xr() * 16 - 3;
+  snowPos[i * 3 + 2] = (xr() - 0.5) * 36;
+  snowSpeed[i] = 0.7 + xr() * 0.9;
+}
+const snowGeo = new THREE.BufferGeometry();
+snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+const snowPts = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.09, transparent: true, opacity: 0.95 }));
+snowPts.frustumCulled = false;
+snowPts.visible = false;
+scene.add(snowPts);
+function updateSnow(dt, outside, at) {
+  snowPts.visible = CHRISTMAS && outside;
+  if (!snowPts.visible) return;
+  snowPts.position.set(at.x, at.y, at.z);
+  for (let i = 0; i < SNOW_N; i++) {
+    snowPos[i * 3 + 1] -= snowSpeed[i] * dt;
+    snowPos[i * 3] += Math.sin(snowPos[i * 3 + 1] * 1.3 + i) * 0.15 * dt;
+    if (snowPos[i * 3 + 1] < -3) snowPos[i * 3 + 1] += 16;
+  }
+  snowGeo.attributes.position.needsUpdate = true;
+}
+
 const park = makeArea('park', new THREE.Vector3(0, 0, 0), 0x9ec9e8);
 build = park;
 
@@ -175,8 +360,8 @@ build = park;
   const c = document.createElement('canvas');
   c.width = c.height = 128;
   const g = c.getContext('2d');
-  g.fillStyle = '#7fae6a'; g.fillRect(0, 0, 128, 128);
-  g.fillStyle = '#74a361'; g.fillRect(0, 0, 64, 64); g.fillRect(64, 64, 64, 64);
+  g.fillStyle = CHRISTMAS ? '#f4f8fc' : '#7fae6a'; g.fillRect(0, 0, 128, 128);
+  g.fillStyle = CHRISTMAS ? '#e7eef6' : '#74a361'; g.fillRect(0, 0, 64, 64); g.fillRect(64, 64, 64, 64);
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(100, 100);
@@ -184,6 +369,16 @@ build = park;
   ground.rotation.x = -Math.PI / 2;
   build.group.add(ground);
   build.boxes.push({ min: new THREE.Vector3(-100, -5, -100), max: new THREE.Vector3(100, 0, 100) });
+}
+
+if (CHRISTMAS) {
+  for (const [x, z] of [[-12, 14], [-27, 8], [-28, -12], [-8, -14], [8, 16], [26, -8], [36, -3], [-16, 26], [20, 27], [0, 32], [-36, 22]]) {
+    const t = buildTree(false, true);
+    t.group.position.set(x, 0, z);
+    t.group.scale.setScalar(0.9 + ((x * 7 + z * 3) % 5) * 0.06);
+    build.group.add(t.group);
+    build.boxes.push({ min: new THREE.Vector3(x - 0.9, 0, z - 0.9), max: new THREE.Vector3(x + 0.9, 5, z + 0.9) });
+  }
 }
 
 const palette = [0xe8785a, 0xf2c14e, 0x5fb49c, 0x4e8ed6, 0xb07cc6, 0xe39ab5];
@@ -361,6 +556,129 @@ addPortal(5, -1.5, -1.28, 'LOBBY', 'Back to the hub', 0x4e8ed6, 'lobby');
 
 /* ---------- Lobby ---------- */
 const MIRROR_Z = -2.5;
+/* ---------- Boards in the lobby: update notes and best times ---------- */
+// Change these lines to change the update board next to the spawn point.
+const UPDATE_TITLE = "WHAT'S NEW";
+const UPDATE_LINES = [
+  'Merry Christmas!',
+  'The Christmas update is here, with snow and presents.',
+];
+
+const fmtTime = (ms) => {
+  const t = Math.round(ms / 100) / 10;
+  const m = Math.floor(t / 60);
+  return m + ':' + (t - m * 60).toFixed(1).padStart(4, '0');
+};
+
+let scores = { onlyup: [], zerog: [] };    // the top times from the server
+let bests = { onlyup: null, zerog: null }; // your own best times, saved on this device
+try {
+  const b = JSON.parse(localStorage.getItem('swing-park-best') || '{}');
+  for (const k of ['onlyup', 'zerog']) if (typeof b[k] === 'number' && b[k] > 0) bests[k] = b[k];
+} catch (e) { /* none saved */ }
+
+const notesCanvas = document.createElement('canvas');
+notesCanvas.width = 1024; notesCanvas.height = 716;
+const notesTex = new THREE.CanvasTexture(notesCanvas);
+notesTex.colorSpace = THREE.SRGBColorSpace;
+const boardCanvas = document.createElement('canvas');
+boardCanvas.width = 1024; boardCanvas.height = 704;
+const boardTex = new THREE.CanvasTexture(boardCanvas);
+boardTex.colorSpace = THREE.SRGBColorSpace;
+
+function wrapLines(g, text, maxW) {
+  const out = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    const test = line ? line + ' ' + word : word;
+    if (g.measureText(test).width > maxW && line) { out.push(line); line = word; } else line = test;
+  }
+  if (line) out.push(line);
+  return out;
+}
+
+function drawNotes() {
+  const g = notesCanvas.getContext('2d');
+  g.fillStyle = '#141a2b'; g.fillRect(0, 0, 1024, 716);
+  g.strokeStyle = '#8bd35f'; g.lineWidth = 10; g.strokeRect(14, 14, 996, 688);
+  g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  g.fillStyle = '#f2c14e'; g.font = 'bold 80px sans-serif';
+  g.fillText(UPDATE_TITLE, 512, 120, 900);
+  g.textAlign = 'left';
+  g.fillStyle = '#eef1f6';
+  let size = 76, lines = [];
+  for (; size >= 22; size -= 2) {
+    g.font = size + 'px sans-serif';
+    lines = [];
+    for (const para of UPDATE_LINES) lines.push(...wrapLines(g, para, 880), '');
+    if (lines.length * size * 1.3 <= 520) break;
+  }
+  let y = 230;
+  for (const l of lines) { g.fillText(l, 70, y); y += size * 1.3; }
+  notesTex.needsUpdate = true;
+}
+
+function drawBoard() {
+  const g = boardCanvas.getContext('2d');
+  g.fillStyle = '#141a2b'; g.fillRect(0, 0, 1024, 704);
+  g.strokeStyle = '#59d7ff'; g.lineWidth = 10; g.strokeRect(14, 14, 996, 676);
+  g.textBaseline = 'alphabetic';
+  g.textAlign = 'center';
+  g.fillStyle = '#f2c14e'; g.font = 'bold 76px sans-serif';
+  g.fillText('BEST TIMES', 512, 105);
+  const cols = [['ONLY UP', 'onlyup', 270], ['ZERO G', 'zerog', 750]];
+  for (const [title, key, cx] of cols) {
+    g.textAlign = 'center';
+    g.fillStyle = '#59d7ff'; g.font = 'bold 48px sans-serif';
+    g.fillText(title, cx, 185);
+    g.textAlign = 'left';
+    g.font = '36px sans-serif';
+    const list = scores[key] || [];
+    for (let i = 0; i < 5; i++) {
+      const y = 245 + i * 58;
+      const e = list[i];
+      g.fillStyle = i === 0 ? '#f2c14e' : '#eef1f6';
+      g.fillText((i + 1) + '.', cx - 215, y);
+      g.fillText(e ? e.n.slice(0, 9) : '-', cx - 175, y);
+      g.textAlign = 'right';
+      g.fillText(e ? fmtTime(e.ms) : '', cx + 215, y);
+      g.textAlign = 'left';
+    }
+  }
+  g.textAlign = 'center';
+  g.fillStyle = '#9fb0cf'; g.font = '34px sans-serif';
+  g.fillText('Your best:  Only Up ' + (bests.onlyup ? fmtTime(bests.onlyup) : '-') + '   Zero G ' + (bests.zerog ? fmtTime(bests.zerog) : '-'), 512, 600);
+  g.font = '26px sans-serif';
+  g.fillText('Times are saved on the server while it is awake', 512, 650);
+  boardTex.needsUpdate = true;
+}
+drawNotes();
+drawBoard();
+
+function setScores(sc) {
+  if (!sc || typeof sc !== 'object') return;
+  for (const k of ['onlyup', 'zerog']) {
+    const list = Array.isArray(sc[k]) ? sc[k] : [];
+    scores[k] = list.filter((e) => e && typeof e.n === 'string' && typeof e.ms === 'number').slice(0, 10);
+  }
+  drawBoard();
+}
+
+// Called when you finish a mode. Returns true when it is a new personal best.
+function reportTime(mode, ms) {
+  ms = Math.round(ms);
+  const isBest = bests[mode] === null || ms < bests[mode];
+  if (isBest) {
+    bests[mode] = ms;
+    try { localStorage.setItem('swing-park-best', JSON.stringify(bests)); } catch (e) { /* optional */ }
+    drawBoard();
+  }
+  if (ws && ws.readyState === 1 && myId) ws.send(JSON.stringify({ t: 'time', mode, ms }));
+  return isBest;
+}
+
+let runLocked = false;     // after you finish, the timer waits until you go back down
+
 const lobby = makeArea('lobby', new THREE.Vector3(0, 0, 0), 0x2b3552);
 build = lobby;
 {
@@ -452,8 +770,131 @@ build = lobby;
   sign.rotation.y = -1.0;
   build.group.add(sign);
 
+  // Update board and best-times board, on the right wall next to the spawn point (they face it)
+  const notes = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 1.96), new THREE.MeshBasicMaterial({ map: notesTex }));
+  notes.position.set(4.4, 1.9, 1.3);
+  notes.rotation.y = -Math.PI / 2;
+  build.group.add(notes);
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 2.2), new THREE.MeshBasicMaterial({ map: boardTex }));
+  board.position.set(4.4, 1.9, 4.7);
+  board.rotation.y = -Math.PI / 2;
+  build.group.add(board);
+
   // One portal per game mode, behind the mirror
   MODES.forEach((m, i) => addPortal((i - (MODES.length - 1) / 2) * 7, -11, 0, m.name, m.sub, m.color, m.area));
+}
+
+/* ---------- Christmas in the lobby ---------- */
+build = lobby;
+if (CHRISTMAS) {
+  const grp = lobby.group;
+  const bulbs = [];
+
+  // Red and green patchwork rug where you spawn
+  {
+    const c = document.createElement('canvas');
+    c.width = 600; c.height = 500;
+    const g = c.getContext('2d');
+    g.clearRect(0, 0, 600, 500);
+    g.save();
+    g.beginPath();
+    g.roundRect(8, 8, 584, 484, 46);
+    g.clip();
+    for (let i = 0; i < 6; i++) for (let j = 0; j < 5; j++) {
+      g.fillStyle = (i + j) % 2 ? '#2f8a3c' : '#b3262d';
+      g.fillRect(i * 100, j * 100, 100, 100);
+      g.strokeStyle = 'rgba(255,255,255,0.45)'; g.lineWidth = 3; g.setLineDash([10, 8]);
+      g.strokeRect(i * 100 + 12, j * 100 + 12, 76, 76);
+    }
+    g.restore();
+    g.setLineDash([]);
+    g.strokeStyle = '#f4efe6'; g.lineWidth = 12;
+    g.beginPath(); g.roundRect(8, 8, 584, 484, 46); g.stroke();
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const rug = new THREE.Mesh(new THREE.PlaneGeometry(6, 5), new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.5 }));
+    rug.rotation.x = -Math.PI / 2;
+    rug.position.set(0, 0.012, 0.6);
+    grp.add(rug);
+  }
+
+  // Strings of red and green lights hanging along the top of all four walls
+  {
+    const wire = xmasMat(0x15161a);
+    const Y = 7.75, E = 19.3, corners = [[-E, -E], [E, -E], [E, E], [-E, E]];
+    for (let w = 0; w < 4; w++) {
+      const [x0, z0] = corners[w], [x1, z1] = corners[(w + 1) % 4];
+      const pieces = 6, n = 7, sag = 0.7;
+      for (let i = 0; i < pieces; i++) {
+        const pts = [];
+        for (let k = 0; k <= 12; k++) {
+          const t = k / 12, u = (i + t) / pieces;
+          pts.push(new THREE.Vector3(x0 + (x1 - x0) * u, Y - sag * 4 * t * (1 - t), z0 + (z1 - z0) * u));
+        }
+        grp.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.02, 5, false), wire));
+        for (let b = 0; b < n; b++) {
+          const t = (b + 0.5) / n, u = (i + t) / pieces;
+          bulbs.push({ x: x0 + (x1 - x0) * u, y: Y - sag * 4 * t * (1 - t) - 0.12, z: z0 + (z1 - z0) * u, r: 0.075, c: BULB_COLORS[(i * n + b) % 2] });
+        }
+      }
+    }
+  }
+
+  // Trees in the four corners, with presents underneath
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    const tx = sx * 17.4, tz = sz * 17.4;
+    const t = buildTree(true, false);
+    t.group.position.set(tx, 0, tz);
+    grp.add(t.group);
+    for (const b of t.bulbs) bulbs.push({ x: b.x + tx, y: b.y, z: b.z + tz, r: b.r, c: b.c });
+    lobby.boxes.push({ min: new THREE.Vector3(tx - 0.9, 0, tz - 0.9), max: new THREE.Vector3(tx + 0.9, 5.4, tz + 0.9) });
+    const cols = [[0xc4232c, 0xf2c14e], [0x2f8a3c, 0xe8e8e8], [0x4e8ed6, 0xf2c14e], [0xb07cc6, 0xf4efe6]];
+    for (let k = 0; k < 4; k++) {
+      const a = Math.atan2(-sz, -sx) + (k - 1.5) * 0.45;
+      const p = buildPresent(0.5 + xr() * 0.4, 0.35 + xr() * 0.3, 0.5 + xr() * 0.4, cols[k][0], cols[k][1]);
+      p.position.set(tx + Math.cos(a) * 2.3, 0, tz + Math.sin(a) * 2.3);
+      p.rotation.y = xr() * 3;
+      grp.add(p);
+    }
+    // a candy cane next to each tree
+    const cane = buildCane(1.7, 0.07);
+    cane.position.set(tx - sx * 3.3, 0, tz - sz * 0.6);
+    cane.rotation.y = sx > 0 ? Math.PI : 0;
+    grp.add(cane);
+  }
+
+  // Two big candy canes by the rug
+  for (const side of [-1, 1]) {
+    const cane = buildCane(2.2, 0.12);
+    cane.position.set(side * 3.5, 0, 3.4);
+    cane.rotation.y = side < 0 ? 0 : Math.PI;
+    grp.add(cane);
+  }
+
+  // Snowman near the spawn
+  {
+    const sm = buildSnowman();
+    sm.position.set(9, 0, 7);
+    sm.rotation.y = Math.atan2(-9, -7);
+    grp.add(sm);
+    lobby.boxes.push({ min: new THREE.Vector3(8.2, 0, 6.2), max: new THREE.Vector3(9.8, 3.4, 7.8) });
+    for (const [px, pz, c, r] of [[7.6, 5.4, 0xc4232c, 0xf2c14e], [10.4, 5.8, 0x2f8a3c, 0xe8e8e8]]) {
+      const p = buildPresent(0.55, 0.4, 0.55, c, r);
+      p.position.set(px, 0, pz);
+      p.rotation.y = px;
+      grp.add(p);
+    }
+  }
+
+  // Wreaths on the side walls
+  for (const [x, z, rot] of [[-19.7, -7, Math.PI / 2], [-19.7, 7, Math.PI / 2], [19.7, -7, -Math.PI / 2], [19.7, 7, -Math.PI / 2]]) {
+    const w = buildWreath();
+    w.position.set(x, 3.6, z);
+    w.rotation.y = rot;
+    grp.add(w);
+  }
+
+  makeBulbSet(bulbs, grp);
 }
 
 /* ---------- Only Up ---------- */
@@ -536,8 +977,8 @@ function updateMover(m, t) {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
   const g = c.getContext('2d');
-  g.fillStyle = '#d9b98a'; g.fillRect(0, 0, 128, 128);
-  g.fillStyle = '#cfae7e'; g.fillRect(0, 0, 64, 64); g.fillRect(64, 64, 64, 64);
+  g.fillStyle = CHRISTMAS ? '#f4f8fc' : '#d9b98a'; g.fillRect(0, 0, 128, 128);
+  g.fillStyle = CHRISTMAS ? '#e7eef6' : '#cfae7e'; g.fillRect(0, 0, 64, 64); g.fillRect(64, 64, 64, 64);
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(100, 100);
@@ -545,6 +986,16 @@ function updateMover(m, t) {
   ground.rotation.x = -Math.PI / 2;
   build.group.add(ground);
   build.boxes.push({ min: new THREE.Vector3(-100, -5, -100), max: new THREE.Vector3(100, 0, 100) });
+
+  if (CHRISTMAS) {
+    for (const deg of [0, 45, 135, 180, 225, 270, 315]) {
+      const x = Math.cos((deg * Math.PI) / 180) * 25, z = -20 + Math.sin((deg * Math.PI) / 180) * 25;
+      const t = buildTree(false, true);
+      t.group.position.set(x, 0, z);
+      build.group.add(t.group);
+      build.boxes.push({ min: new THREE.Vector3(x - 0.9, 0, z - 0.9), max: new THREE.Vector3(x + 0.9, 5, z + 0.9) });
+    }
+  }
 
   // Sign at the start
   const sc = document.createElement('canvas');
@@ -636,9 +1087,11 @@ function updateMover(m, t) {
 function win(pz) {
   let sub = 'Nice climb!';
   if (runStart !== null) {
-    const secs = Math.round((performance.now() - runStart) / 1000);
-    sub = 'Time ' + Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
+    const ms = performance.now() - runStart;
+    sub = 'Time ' + fmtTime(ms) + (reportTime('onlyup', ms) ? ' - new best!' : '');
+    runStart = null;
   }
+  runLocked = true;
   showMessage('YOU REACHED THE TOP!', sub);
   burst(pz.pos);
   pulse(hands[0]);
@@ -801,9 +1254,11 @@ function winMoon(pz) {
   let sub = 'Moon unlocked! Find it at the Wardrobe';
   if (moonUnlocked) sub = 'You cleared Zero G again';
   if (runStart !== null) {
-    const secs = Math.round((performance.now() - runStart) / 1000);
-    sub = (moonUnlocked ? 'Time ' : 'Moon unlocked! Time ') + Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
+    const ms = performance.now() - runStart;
+    sub = (moonUnlocked ? 'Time ' : 'Moon unlocked! Time ') + fmtTime(ms) + (reportTime('zerog', ms) ? ' - new best!' : '');
+    runStart = null;
   }
+  runLocked = true;
   showMessage('YOU REACHED THE MOON!', sub);
   burst(pz.pos);
   pulse(hands[0]);
@@ -898,6 +1353,21 @@ function buildMask() {
   return g;
 }
 
+const santaRedMat = new THREE.MeshLambertMaterial({ color: 0xc4232c });
+const santaWhiteMat = new THREE.MeshLambertMaterial({ color: 0xf6f2ea });
+const santaConeGeo = new THREE.ConeGeometry(1, 1, 16);
+function buildSantaHat() {
+  const g = new THREE.Group();
+  part(unitCyl, santaWhiteMat, g, 0, 0.17, 0, 0.18, 0.06, 0.18);          // fluffy brim
+  const tilt = new THREE.Group();
+  tilt.position.set(0, 0.18, 0);
+  tilt.rotation.z = -0.55;
+  g.add(tilt);
+  part(santaConeGeo, santaRedMat, tilt, 0, 0.17, 0, 0.15, 0.34, 0.15);    // red cone, falling to one side
+  part(unitSphere, santaWhiteMat, tilt, 0, 0.35, 0, 0.055, 0.055, 0.055); // pom-pom
+  return g;
+}
+
 // Add new hats to the end of this list (the number is what other players are sent).
 const HATS = [
   { name: 'No hat', build: null },
@@ -905,6 +1375,7 @@ const HATS = [
   { name: 'Top hat', build: buildTopHat },
   { name: 'Smores hat', build: buildSmoresHat },
   { name: 'Mask', build: buildMask, showY: 1.05 },
+  { name: 'Santa hat', build: buildSantaHat },
 ];
 
 // A low-poly gorilla: head, floating torso, long arms, big fists.
@@ -1116,8 +1587,8 @@ const wardGroup = new THREE.Group();
 wardGroup.position.set(-5.2, 0, 1.0);
 wardGroup.rotation.y = Math.atan2(5.2, -1.0);   // faces the spawn point
 lobby.group.add(wardGroup);
-part(unitBox, material(0x2a3140), wardGroup, 0, 0.4, 0, 3.1, 0.8, 0.5);          // table
-part(unitBox, material(0x1b2230), wardGroup, 0, 1.45, -0.22, 3.1, 0.7, 0.06);    // backboard
+part(unitBox, material(0x2a3140), wardGroup, 0, 0.4, 0, 3.8, 0.8, 0.5);          // table
+part(unitBox, material(0x1b2230), wardGroup, 0, 1.45, -0.22, 3.8, 0.7, 0.06);    // backboard
 {
   const wc = document.createElement('canvas');
   wc.width = 512; wc.height = 180;
@@ -1249,16 +1720,16 @@ const ITEMS = [
 ];
 let itemIndex = 0;
 
-const itemX = ITEMS.map((it, k) => 2.05 + k * 0.4);
+const itemX = ITEMS.map((it, k) => 2.65 + k * 0.4);
 const CANNON = 2;                                  // its place in ITEMS
-part(unitBox, material(0x2a3140), wardGroup, 2.45, 0.4, 0, 1.3, 0.8, 0.5);          // small table
-part(unitBox, material(0x1b2230), wardGroup, 2.45, 1.45, -0.22, 1.3, 0.7, 0.06);    // backboard
+part(unitBox, material(0x2a3140), wardGroup, 3.05, 0.4, 0, 1.3, 0.8, 0.5);          // small table
+part(unitBox, material(0x1b2230), wardGroup, 3.05, 1.45, -0.22, 1.3, 0.7, 0.06);    // backboard
 const itemSignCanvas = document.createElement('canvas');
 itemSignCanvas.width = 512; itemSignCanvas.height = 270;
 const itemSignTex = new THREE.CanvasTexture(itemSignCanvas);
 itemSignTex.colorSpace = THREE.SRGBColorSpace;
 const itemSign = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.633), new THREE.MeshBasicMaterial({ map: itemSignTex }));
-itemSign.position.set(2.45, 1.45, -0.187);
+itemSign.position.set(3.05, 1.45, -0.187);
 wardGroup.add(itemSign);
 
 const itemPads = [], itemModels = [], itemLocks = [];
@@ -1556,6 +2027,7 @@ function enterArea(a) {
   zip.state = 'ready'; zip.s = 0; zipPlace();
   rideAge = 0;
   clearShots();
+  runLocked = false;
 }
 
 // The zip line: touch the grip bar to ride; pull your hands away to let go.
@@ -1755,7 +2227,8 @@ function step(dt) {
 
   // Zero G: the run timer starts when you first move, and the moon is the prize
   if (current === zerog) {
-    if (runStart === null && vel.length() > 0.8) runStart = performance.now();
+    if (rig.position.y < 3) runLocked = false;
+    if (runStart === null && !runLocked && vel.length() > 0.8) runStart = performance.now();
     const pz = zerog.prize;
     if (pz.cooldown > 0) {
       pz.cooldown -= dt;
@@ -1768,8 +2241,8 @@ function step(dt) {
 
   // Only Up: the run timer and the trophy
   if (current === onlyUp) {
-    if (headWorld.y < 2.5) runStart = null;
-    else if (runStart === null) runStart = performance.now();
+    if (headWorld.y < 2.5) { runStart = null; runLocked = false; }
+    else if (runStart === null && !runLocked) runStart = performance.now();
     const pz = onlyUp.prize;
     if (pz.cooldown > 0) {
       pz.cooldown -= dt;
@@ -1941,6 +2414,7 @@ function onNetMessage(m) {
     retries = 0;
     spawnOffset = ((myId % 5) - 2) * 0.9;
     roster.clear();
+    setScores(m.scores);
     for (const p of m.players || []) roster.set(p.id, { name: p.name, color: p.color, hat: p.hat | 0, item: p.item | 0 });
     showRoster();
   } else if (m.t === 'join') {
@@ -1950,6 +2424,8 @@ function onNetMessage(m) {
     roster.delete(m.id);
     removeRemote(m.id);
     showRoster();
+  } else if (m.t === 'scores') {
+    setScores(m.scores);
   } else if (m.t === 'shot') {
     const r = remotes.get(m.id);
     if (r && m.a === current.id && Array.isArray(m.o) && Array.isArray(m.d)) {
@@ -2111,6 +2587,7 @@ renderer.setAnimationLoop(() => {
     current.prize.group.position.y = current.prize.baseY + Math.sin(moverTime * 2) * 0.08;
   }
   updateBursts(dt);
+  updateSnow(dt, current === park || current === onlyUp, presenting ? rig.position : camera.position);
   if (msgTimer > 0) {
     msgTimer -= dt;
     if (msgTimer <= 0) msgMesh.visible = false;
