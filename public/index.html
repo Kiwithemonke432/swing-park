@@ -1633,6 +1633,94 @@ try {
 } catch (e) { /* no saved color */ }
 selectColor(savedColor);
 
+/* ---------- Room computer: type a code to join a different room ---------- */
+const rcGroup = new THREE.Group();
+rcGroup.position.set(-6.0, 0, -5.5);
+rcGroup.rotation.y = Math.atan2(6.0, 5.5);      // faces the spawn point
+lobby.group.add(rcGroup);
+const RC_W = 1024, RC_H = 720, RC_SW = 2.56, RC_SH = 1.8, RC_SY = 1.55;
+part(unitBox, material(0x2a3140), rcGroup, 0, 0.33, -0.1, 1.2, 0.66, 0.4);                       // stand
+part(unitBox, material(0x1b2230), rcGroup, 0, RC_SY, -0.07, RC_SW + 0.16, RC_SH + 0.16, 0.1);    // frame
+const rcCanvas = document.createElement('canvas');
+rcCanvas.width = RC_W; rcCanvas.height = RC_H;
+const rcg = rcCanvas.getContext('2d');
+const rcTex = new THREE.CanvasTexture(rcCanvas);
+rcTex.colorSpace = THREE.SRGBColorSpace;
+const rcScreen = new THREE.Mesh(new THREE.PlaneGeometry(RC_SW, RC_SH), new THREE.MeshBasicMaterial({ map: rcTex }));
+rcScreen.position.set(0, RC_SY, 0);
+rcGroup.add(rcScreen);
+rcGroup.updateMatrixWorld(true);
+
+let rcCode = '', rcDirty = true, rcFlash = null;
+const rcKeys = [];
+['0123456789', 'ABCDEFGHIJ', 'KLMNOPQRST', 'UVWXYZ-'].forEach((row, r) => {
+  [...row].forEach((ch, c) => rcKeys.push({ label: ch, ch: ch.toLowerCase(), x: 24 + c * 97.6, y: 214 + r * 90, w: 89, h: 82 }));
+});
+rcKeys.push({ label: 'DEL', act: 'del', x: 24 + 7 * 97.6, y: 214 + 3 * 90, w: 89, h: 82 });
+rcKeys.push({ label: 'CLEAR', act: 'clear', x: 24 + 8 * 97.6, y: 214 + 3 * 90, w: 186.6, h: 82 });
+rcKeys.push({ label: 'JOIN ROOM', act: 'join', x: 24, y: 590, w: 976, h: 92 });
+
+function rcDraw() {
+  const g = rcg;
+  g.fillStyle = '#0e1420'; g.fillRect(0, 0, RC_W, RC_H);
+  g.textBaseline = 'alphabetic';
+  g.textAlign = 'left';
+  g.fillStyle = '#7fd1ae'; g.font = 'bold 40px monospace';
+  g.fillText('> ROOM COMPUTER', 24, 54);
+  g.textAlign = 'right';
+  g.fillStyle = '#9aa6b8'; g.font = '28px monospace';
+  g.fillText(roomName ? 'In room: ' + roomName.toUpperCase() + ' (' + (1 + roster.size) + ' online)' : 'Connecting...', 1000, 52, 560);
+  g.fillStyle = '#1b2536'; g.fillRect(24, 80, 976, 112);
+  g.textAlign = 'left'; g.textBaseline = 'middle';
+  if (rcCode) { g.fillStyle = '#eef1f6'; g.font = 'bold 68px monospace'; g.fillText(rcCode.toUpperCase() + '_', 44, 138, 930); }
+  else { g.fillStyle = '#5d6b82'; g.font = '38px monospace'; g.fillText('Type a room code, then JOIN ROOM', 44, 138, 930); }
+  g.textAlign = 'center';
+  rcKeys.forEach((k, i) => {
+    g.fillStyle = rcFlash && rcFlash.i === i ? '#7fd1ae' : k.act === 'join' ? '#2f7d5b' : k.act ? '#5b3a3a' : '#2b3550';
+    g.fillRect(k.x, k.y, k.w, k.h);
+    g.fillStyle = rcFlash && rcFlash.i === i ? '#0e1420' : '#eef1f6';
+    g.font = 'bold ' + (k.label.length > 1 ? 36 : 48) + 'px monospace';
+    g.fillText(k.label, k.x + k.w / 2, k.y + k.h / 2 + 2, k.w - 8);
+  });
+  rcTex.needsUpdate = true;
+}
+
+function rcTick(dt) {
+  if (rcFlash) { rcFlash.t -= dt; if (rcFlash.t <= 0) { rcFlash = null; rcDirty = true; } }
+  if (rcDirty && current === lobby) { rcDirty = false; rcDraw(); }
+}
+
+function rcPress(k) {
+  const key = rcKeys[k];
+  rcFlash = { i: k, t: 0.18 };
+  rcDirty = true;
+  if (key.ch) { if (rcCode.length < 20) rcCode += key.ch; }
+  else if (key.act === 'del') rcCode = rcCode.slice(0, -1);
+  else if (key.act === 'clear') rcCode = '';
+  else if (key.act === 'join') {
+    if (!rcCode) showMessage('TYPE A CODE FIRST', 'Poke the letters, then JOIN ROOM');
+    else if (rcCode === roomName) showMessage('YOU ARE ALREADY HERE', rcCode.toUpperCase());
+    else switchRoom(rcCode);
+  }
+}
+
+// The screen is a touch screen: a fist that reaches a key presses it.
+const rcV = new THREE.Vector3();
+function pokeRoomComputer(h) {
+  if (current !== lobby) return;
+  rcV.copy(h.world);
+  rcGroup.worldToLocal(rcV);
+  let k = -1;
+  if (rcV.z > -0.1 && rcV.z < 0.22 && Math.abs(rcV.x) < RC_SW / 2 && Math.abs(rcV.y - RC_SY) < RC_SH / 2) {
+    const u = (rcV.x + RC_SW / 2) / RC_SW * RC_W, v = (RC_SH / 2 - (rcV.y - RC_SY)) / RC_SH * RC_H;
+    k = rcKeys.findIndex((q) => u >= q.x && u <= q.x + q.w && v >= q.y && v <= q.y + q.h);
+  }
+  if (k !== h.nearKey) {
+    h.nearKey = k;
+    if (k >= 0) { rcPress(k); pulse(h); }
+  }
+}
+
 /* ---------- Kiwi Coins and the hats you own ---------- */
 const COIN_REWARD = { onlyup: 10, zerog: 10, pvp: 15 };
 let kiwiCoins = 0;
@@ -2233,7 +2321,7 @@ const hands = [0, 1].map((i) => {
   rig.add(grip);
   const hand = {
     grip, controller, gamepad: null, active: false, side: i === 0 ? 'left' : 'right',
-    touching: false, prev: new THREE.Vector3(), hasPrev: false, nearIdx: -1, nearHat: -1, nearItem: -1, fireCool: 0, aim: new THREE.Vector3(0, 0, -1), bounceCool: 0,
+    touching: false, prev: new THREE.Vector3(), hasPrev: false, nearIdx: -1, nearKey: -1, nearHat: -1, nearItem: -1, fireCool: 0, aim: new THREE.Vector3(0, 0, -1), bounceCool: 0,
     eff: new THREE.Vector3(), world: new THREE.Vector3(), normal: new THREE.Vector3(),
   };
   controller.addEventListener('connected', (e) => {
@@ -2545,7 +2633,7 @@ function enterArea(a, at) {
   vel.set(0, 0, 0);
   samples.length = 0;
   wasTouching = false;
-  for (const h of hands) { h.touching = false; h.hasPrev = false; h.nearIdx = -1; h.nearShop = -1; }
+  for (const h of hands) { h.touching = false; h.hasPrev = false; h.nearIdx = -1; h.nearKey = -1; h.nearShop = -1; }
   portalCooldown = 1;
   runStart = null;
   zip.state = 'ready'; zip.s = 0; zipPlace();
@@ -2642,6 +2730,7 @@ function step(dt) {
     h.world.copy(h.eff).add(rig.position);
     h.aim.set(0, 0, -1).applyQuaternion(h.controller.quaternion);
     pokeConsole(h);
+    pokeRoomComputer(h);
     pokeWardrobe(h);
     pokeShop(h);
 
@@ -2872,6 +2961,7 @@ const remotes = new Map();      // gorillas currently drawn: id -> remote
 
 function setNet(text) { netEl.textContent = text; }
 function showRoster() {
+  rcDirty = true;
   const names = [...roster.values()].map((p) => p.name);
   setNet('Room "' + roomName + '": ' + (1 + roster.size) + ' online' + (names.length ? ' (you, ' + names.join(', ') + ')' : ' (just you)'));
 }
@@ -3173,6 +3263,11 @@ function onNetMessage(m) {
     if (voiceOn) { announceVoice(); for (const id of voiceIds) ensurePeer(id); }
     showRoster();
     voiceStatus();
+    if (roomSwitching) {
+      roomSwitching = false;
+      rcCode = '';
+      showMessage('JOINED ' + m.room.toUpperCase(), (1 + roster.size) + ' online');
+    }
   } else if (m.t === 'join') {
     roster.set(m.id, { name: m.name, color: m.color, hat: m.hat | 0, item: m.item | 0 });
     showRoster();
@@ -3201,6 +3296,12 @@ function onNetMessage(m) {
   } else if (m.t === 'full') {
     gaveUp = true;
     setNet(m.why === 'room' ? 'That room is full (8 players). Try another room code.' : 'The server is busy. Try again later.');
+    if (roomSwitching && prevRoom) {
+      roomSwitching = false;
+      const back = prevRoom;
+      showMessage(m.why === 'room' ? 'THAT ROOM IS FULL' : 'SERVER IS BUSY', 'Going back to ' + back.toUpperCase());
+      setTimeout(() => switchRoom(back, true), 1500);
+    }
   } else if (m.t === 'p') {
     const r = remotes.get(m.id) || addRemote(m.id);
     r.seen = performance.now();
@@ -3262,10 +3363,12 @@ function connect() {
   sock.onerror = () => {};
 }
 
-mpForm.addEventListener('submit', (e) => {
-  e.preventDefault();
-  lsSet('swing-park-name', nameEl.value);
-  lsSet('swing-park-room', roomEl.value);
+let roomSwitching = false, prevRoom = '';
+// Leave this room and join another one (used by the room computer and the start page).
+function switchRoom(code, quiet) {
+  prevRoom = roomName || roomEl.value;
+  roomEl.value = code;
+  lsSet('swing-park-room', code);
   const old = ws;
   ws = null;
   if (old) { old.onclose = null; old.close(); }
@@ -3276,7 +3379,20 @@ mpForm.addEventListener('submit', (e) => {
   retries = 0;
   myId = 0;
   spawnOffset = 0;
+  duelNow.st = 'wait'; duelNow.a = 0; duelNow.b = 0; duelNow.ha = DUEL_MAX_HP; duelNow.hb = DUEL_MAX_HP; duelNow.w = 0; duelNow.q = 0;
+  roomName = '';
+  rcDirty = true;
+  if (!quiet) {
+    roomSwitching = true;
+    showMessage('JOINING ROOM', code.toUpperCase());
+  }
   connect();
+}
+
+mpForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  lsSet('swing-park-name', nameEl.value);
+  switchRoom(roomEl.value, true);
 });
 
 
@@ -3576,6 +3692,7 @@ renderer.setAnimationLoop(() => {
   updateVisuals(presenting, dt);
   netTick(dt, presenting);
   duelTick(dt, presenting);
+  rcTick(dt);
   updateVoice(dt);
   renderer.render(scene, camera);
 });
