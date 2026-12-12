@@ -44,6 +44,8 @@
     <label for="room">Room code (friends use the same one)<input id="room" maxlength="20" autocomplete="off"></label>
     <button id="join" type="submit">Join room</button>
   </form>
+  <p><button id="voiceBtn" type="button" class="pill">Enable voice chat</button> <button id="muteBtn" type="button" class="pill" hidden>Mute mic</button></p>
+  <p id="voiceStatus">Voice chat is off. Tap the button, allow the microphone, then enter VR.</p>
   <p id="net">Multiplayer: starting...</p>
   <p id="status">Checking for VR...</p>
 </div>
@@ -2416,14 +2418,26 @@ function onNetMessage(m) {
     roster.clear();
     setScores(m.scores);
     for (const p of m.players || []) roster.set(p.id, { name: p.name, color: p.color, hat: p.hat | 0, item: p.item | 0 });
+    voiceIds.clear();
+    for (const p of m.players || []) if (p.voice) voiceIds.add(p.id);
+    if (voiceOn) { announceVoice(); for (const id of voiceIds) ensurePeer(id); }
     showRoster();
+    voiceStatus();
   } else if (m.t === 'join') {
     roster.set(m.id, { name: m.name, color: m.color, hat: m.hat | 0, item: m.item | 0 });
     showRoster();
   } else if (m.t === 'leave') {
     roster.delete(m.id);
     removeRemote(m.id);
+    voiceIds.delete(m.id);
+    closePeer(m.id);
     showRoster();
+  } else if (m.t === 'voice') {
+    if (m.on) { voiceIds.add(m.id); if (voiceOn) ensurePeer(m.id); }
+    else { voiceIds.delete(m.id); closePeer(m.id); }
+    voiceStatus();
+  } else if (m.t === 'sig') {
+    handleSig(m.from, m.d);
   } else if (m.t === 'scores') {
     setScores(m.scores);
   } else if (m.t === 'shot') {
@@ -2485,6 +2499,8 @@ function connect() {
     ws = null;
     myId = 0;
     clearRemotes();
+    closeAllPeers();
+    voiceIds.clear();
     if (gaveUp) return;
     retries++;
     if (retries > 8) { setNet("Couldn't reach the game server. Reload the page to try again."); return; }
@@ -2502,12 +2518,216 @@ mpForm.addEventListener('submit', (e) => {
   ws = null;
   if (old) { old.onclose = null; old.close(); }
   clearRemotes();
+  closeAllPeers();
+  voiceIds.clear();
   gaveUp = false;
   retries = 0;
   myId = 0;
   spawnOffset = 0;
   connect();
 });
+
+
+/* ---------- Voice chat ---------- */
+// Everyone who turns voice on talks to each other directly (the server only introduces them).
+// Voices come from the gorilla they belong to, so close friends are louder.
+const ICE_SERVERS = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
+];
+const voiceBtn = document.getElementById('voiceBtn');
+const muteBtn = document.getElementById('muteBtn');
+const voiceStatusEl = document.getElementById('voiceStatus');
+let voiceOn = false, micStream = null, micMuted = false, audioCtx = null;
+const voiceIds = new Set();      // other players who turned voice on
+const peers = new Map();         // id -> connection and audio nodes
+
+function voiceStatus() {
+  if (!voiceOn) { voiceStatusEl.textContent = 'Voice chat is off. Tap the button, allow the microphone, then enter VR.'; return; }
+  const linked = [...peers.values()].filter((p) => p.pc.connectionState === 'connected').length;
+  const mic = micStream ? (micMuted ? 'mic muted' : 'mic on') : 'listening only (no microphone)';
+  voiceStatusEl.textContent = 'Voice chat on, ' + mic + '. Talking with ' + linked + ' of ' + voiceIds.size + ' friend' + (voiceIds.size === 1 ? '' : 's') + ' with voice. In VR, press X on the left controller to mute.';
+}
+
+function sigSend(to, d) {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'sig', to, d }));
+}
+
+function closePeer(id) {
+  const p = peers.get(id);
+  if (!p) return;
+  peers.delete(id);
+  try { p.pc.close(); } catch (e) { /* already closed */ }
+  if (p.nodes) { try { p.nodes.gain.disconnect(); p.nodes.panner.disconnect(); } catch (e) { /* ok */ } }
+  if (p.el) { p.el.srcObject = null; }
+  voiceStatus();
+}
+
+function closeAllPeers() {
+  for (const id of [...peers.keys()]) closePeer(id);
+}
+
+function ensurePeer(id) {
+  if (!voiceOn || peers.has(id)) return peers.get(id);
+  const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+  const p = { id, pc, queued: [], nodes: null, el: null, level: 0, data: null };
+  peers.set(id, p);
+  if (micStream) for (const t of micStream.getAudioTracks()) pc.addTrack(t, micStream);
+  const initiator = myId < id;
+  if (initiator) {
+    if (!micStream) pc.addTransceiver('audio', { direction: 'recvonly' });
+    pc.onnegotiationneeded = async () => {
+      try {
+        await pc.setLocalDescription();
+        sigSend(id, { sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } });
+      } catch (e) { /* will retry on reconnect */ }
+    };
+  }
+  pc.onicecandidate = (e) => { if (e.candidate) sigSend(id, { ice: e.candidate.toJSON() }); };
+  pc.onconnectionstatechange = () => {
+    voiceStatus();
+    if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+      if (peers.get(id) === p) {
+        closePeer(id);
+        if (voiceOn && voiceIds.has(id)) setTimeout(() => { if (voiceOn && voiceIds.has(id)) ensurePeer(id); }, 3000);
+      }
+    }
+  };
+  pc.ontrack = (e) => {
+    if (p.nodes) return;
+    const stream = e.streams[0] || new MediaStream([e.track]);
+    // Some browsers only deliver the sound once the stream is attached to an (muted) element.
+    const el = new Audio();
+    el.srcObject = stream;
+    el.muted = true;
+    el.play().catch(() => {});
+    p.el = el;
+    const src = audioCtx.createMediaStreamSource(stream);
+    const analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 256;
+    p.data = new Uint8Array(analyser.fftSize);
+    const panner = audioCtx.createPanner();
+    panner.panningModel = 'HRTF';
+    panner.distanceModel = 'inverse';
+    panner.refDistance = 1.5;
+    panner.maxDistance = 80;
+    panner.rolloffFactor = 1.2;
+    const gain = audioCtx.createGain();
+    src.connect(analyser);
+    analyser.connect(panner);
+    panner.connect(gain);
+    gain.connect(audioCtx.destination);
+    p.nodes = { src, analyser, panner, gain };
+  };
+  return p;
+}
+
+async function handleSig(from, d) {
+  if (!voiceOn || !d || typeof d !== 'object') return;
+  const p = ensurePeer(from);
+  if (!p) return;
+  const pc = p.pc;
+  try {
+    if (d.sdp) {
+      await pc.setRemoteDescription(d.sdp);
+      for (const c of p.queued.splice(0)) await pc.addIceCandidate(c).catch(() => {});
+      if (d.sdp.type === 'offer') {
+        await pc.setLocalDescription();
+        sigSend(from, { sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } });
+      }
+    } else if (d.ice) {
+      if (pc.remoteDescription) await pc.addIceCandidate(d.ice).catch(() => {});
+      else p.queued.push(d.ice);
+    }
+  } catch (e) { /* a bad message from a peer is ignored */ }
+}
+
+function announceVoice() {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'voice', on: voiceOn }));
+}
+
+async function enableVoice() {
+  if (voiceOn) return;
+  voiceBtn.disabled = true;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    await audioCtx.resume();
+  } catch (e) {
+    voiceStatusEl.textContent = 'Sound is not available in this browser.';
+    voiceBtn.disabled = false;
+    return;
+  }
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+  } catch (e) {
+    micStream = null;     // you can still hear everyone
+  }
+  voiceOn = true;
+  voiceBtn.textContent = 'Voice chat on';
+  voiceBtn.setAttribute('aria-pressed', 'true');
+  muteBtn.hidden = !micStream;
+  announceVoice();
+  for (const id of voiceIds) ensurePeer(id);
+  voiceStatus();
+}
+
+function setMuted(m) {
+  micMuted = m;
+  if (micStream) for (const t of micStream.getAudioTracks()) t.enabled = !m;
+  muteBtn.textContent = m ? 'Unmute mic' : 'Mute mic';
+  muteBtn.setAttribute('aria-pressed', String(m));
+  voiceStatus();
+}
+
+voiceBtn.addEventListener('click', enableVoice);
+muteBtn.addEventListener('click', () => setMuted(!micMuted));
+
+const lPos = new THREE.Vector3(), lFwd = new THREE.Vector3(), lUp = new THREE.Vector3();
+let muteHeld = false;
+function updateVoice(dt) {
+  if (!voiceOn || !audioCtx) return;
+  // X on the left controller toggles your mic
+  const lh = hands.find((h) => h.side === 'left' && h.active);
+  const x = !!(lh && lh.gamepad && lh.gamepad.buttons && lh.gamepad.buttons[4] && lh.gamepad.buttons[4].pressed);
+  if (x && !muteHeld && micStream) {
+    setMuted(!micMuted);
+    showMessage(micMuted ? 'MIC MUTED' : 'MIC ON', 'Press X to switch');
+  }
+  muteHeld = x;
+  // where your ears are
+  lPos.copy(camera.position).add(rig.position);
+  lFwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
+  lUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+  const L = audioCtx.listener;
+  if (L.positionX) {
+    L.positionX.value = lPos.x; L.positionY.value = lPos.y; L.positionZ.value = lPos.z;
+    L.forwardX.value = lFwd.x; L.forwardY.value = lFwd.y; L.forwardZ.value = lFwd.z;
+    L.upX.value = lUp.x; L.upY.value = lUp.y; L.upZ.value = lUp.z;
+  } else {
+    L.setPosition(lPos.x, lPos.y, lPos.z);
+    L.setOrientation(lFwd.x, lFwd.y, lFwd.z, lUp.x, lUp.y, lUp.z);
+  }
+  for (const [id, p] of peers) {
+    if (!p.nodes) continue;
+    const r = remotes.get(id);
+    let g = 1;
+    if (r) {
+      if (r.area !== current.id) g = 0;                       // they are in another game mode
+      else { p.nodes.panner.positionX.value = r.head.x; p.nodes.panner.positionY.value = r.head.y; p.nodes.panner.positionZ.value = r.head.z; }
+    } else {
+      // no position yet (they are not in VR): play it straight into your ears
+      p.nodes.panner.positionX.value = lPos.x; p.nodes.panner.positionY.value = lPos.y; p.nodes.panner.positionZ.value = lPos.z - 1;
+      g = 0.8;
+    }
+    p.nodes.gain.gain.setTargetAtTime(g, audioCtx.currentTime, 0.05);
+    p.nodes.analyser.getByteTimeDomainData(p.data);
+    let peak = 0;
+    for (let i = 0; i < p.data.length; i++) peak = Math.max(peak, Math.abs(p.data[i] - 128));
+    p.level = peak / 128;
+    if (r) r.tag.material.color.setHex(p.level > 0.05 ? 0x8dffb0 : 0xffffff);   // name tag glows green while they talk
+  }
+}
 
 const toArr = (v) => [v.x, v.y, v.z];
 const q = new THREE.Vector3();
@@ -2603,6 +2823,7 @@ renderer.setAnimationLoop(() => {
   }
   updateVisuals(presenting, dt);
   netTick(dt, presenting);
+  updateVoice(dt);
   renderer.render(scene, camera);
 });
 </script>
