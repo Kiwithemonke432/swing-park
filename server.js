@@ -9,7 +9,8 @@ const PORT = process.env.PORT || 3000;
 const MAX_PER_ROOM = 8;
 const MAX_ROOMS = 200;
 const MAX_MESSAGE_BYTES = 1024;
-const MAX_MESSAGES_PER_SECOND = 40;
+const MAX_MESSAGES_PER_SECOND = 100;
+const MAX_SIGNAL_BYTES = 8192;      // voice set-up messages are bigger than the rest
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
 // ---------- Web page ----------
@@ -43,6 +44,38 @@ const server = http.createServer((req, res) => {
 const rooms = new Map();   // room code -> Map(id -> client)
 let nextId = 1;
 
+// Best times (shared by everyone). Saved to a file when possible, but a free host can wipe it.
+const SCORES_FILE = path.join(__dirname, 'scores.json');
+const scores = { onlyup: [], zerog: [] };
+try {
+  const saved = JSON.parse(fs.readFileSync(SCORES_FILE, 'utf8'));
+  for (const k of Object.keys(scores)) {
+    if (Array.isArray(saved[k])) {
+      scores[k] = saved[k]
+        .filter((e) => e && typeof e.n === 'string' && Number.isFinite(e.ms))
+        .slice(0, 10)
+        .map((e) => ({ n: e.n.slice(0, 12), ms: e.ms }));
+    }
+  }
+} catch (e) { /* no saved times yet */ }
+
+function saveScores() {
+  try { fs.writeFileSync(SCORES_FILE, JSON.stringify(scores)); } catch (e) { /* the disk may be read-only */ }
+}
+
+function addScore(mode, name, ms) {
+  const list = scores[mode];
+  const i = list.findIndex((e) => e.n.toLowerCase() === name.toLowerCase());
+  if (i >= 0) {
+    if (ms >= list[i].ms) return false;
+    list.splice(i, 1);
+  }
+  list.push({ n: name, ms });
+  list.sort((a, b) => a.ms - b.ms);
+  if (list.length > 10) list.length = 10;
+  return list.some((e) => e.n === name && e.ms === ms);
+}
+
 const AREAS = new Set(['lobby', 'park', 'onlyup', 'zerog']);
 
 function cleanText(v, max, fallback) {
@@ -71,7 +104,7 @@ function broadcast(room, obj, exceptId) {
   }
 }
 
-const wss = new WebSocketServer({ server, path: '/ws', maxPayload: MAX_MESSAGE_BYTES });
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: MAX_SIGNAL_BYTES });
 
 wss.on('connection', (ws) => {
   ws.isAlive = true;
@@ -91,6 +124,7 @@ wss.on('connection', (ws) => {
     let msg;
     try { msg = JSON.parse(raw.toString()); } catch (e) { return; }
     if (!msg || typeof msg !== 'object') return;
+    if (msg.t !== 'sig' && raw.length > MAX_MESSAGE_BYTES) { ws.close(); return; }
 
     if (msg.t === 'join' && !me) {
       const code = cleanText(msg.room, 20, 'friends').toLowerCase().replace(/\x20/g, '-');
@@ -108,8 +142,8 @@ wss.on('connection', (ws) => {
       room = r;
       roomCode = code;
       send(ws, {
-        t: 'hello', id: me.id, room: code,
-        players: [...r.values()].map((c) => ({ id: c.id, name: c.name, color: c.color, hat: c.hat, item: c.item })),
+        t: 'hello', id: me.id, room: code, scores,
+        players: [...r.values()].map((c) => ({ id: c.id, name: c.name, color: c.color, hat: c.hat, item: c.item, voice: !!c.voice })),
       });
       r.set(me.id, me);
       broadcast(r, { t: 'join', id: me.id, name: me.name, color: me.color, hat: me.hat, item: me.item }, me.id);
@@ -129,6 +163,37 @@ wss.on('connection', (ws) => {
       me.item = item;
       const ar = msg.ar ? vec3(msg.ar) : null;
       broadcast(room, { t: 'p', id: me.id, a: msg.a, c: color, hat, item, h, f, l, r, ar: ar || undefined, tl: !!msg.tl, tr: !!msg.tr }, me.id);
+      return;
+    }
+
+    if (msg.t === 'voice') {
+      me.voice = !!msg.on;
+      broadcast(room, { t: 'voice', id: me.id, on: me.voice }, me.id);
+      return;
+    }
+
+    if (msg.t === 'sig') {
+      const target = room.get(msg.to);
+      const d = msg.d;
+      if (!target || target === me || !d || typeof d !== 'object') return;
+      const okSdp = d.sdp && (d.sdp.type === 'offer' || d.sdp.type === 'answer') && typeof d.sdp.sdp === 'string' && d.sdp.sdp.length < 6000;
+      const okIce = d.ice && typeof d.ice === 'object' && typeof d.ice.candidate === 'string' && d.ice.candidate.length < 600;
+      if (!okSdp && !okIce) return;
+      send(target.ws, { t: 'sig', from: me.id, d: okSdp ? { sdp: { type: d.sdp.type, sdp: d.sdp.sdp } } : { ice: { candidate: d.ice.candidate, sdpMid: d.ice.sdpMid, sdpMLineIndex: d.ice.sdpMLineIndex, usernameFragment: d.ice.usernameFragment } } });
+      return;
+    }
+
+    if (msg.t === 'time') {
+      const mode = msg.mode;
+      const ms = msg.ms;
+      if ((mode !== 'onlyup' && mode !== 'zerog') || !Number.isInteger(ms) || ms < 8000 || ms > 3600000) return;
+      if (me.lastTime && now - me.lastTime < 5000) return;
+      me.lastTime = now;
+      if (addScore(mode, me.name, ms)) {
+        saveScores();
+        const text = JSON.stringify({ t: 'scores', scores });
+        for (const c of wss.clients) if (c.readyState === 1) c.send(text);
+      }
       return;
     }
 
