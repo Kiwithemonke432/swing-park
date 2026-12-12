@@ -35,7 +35,8 @@
   <p>Look down to see your body. The gorilla in the mirror copies you.</p>
   <p>Poke a block on the color computer next to you to change your fur, or pick one here:</p>
   <div id="chips"></div>
-  <p>Hats: pick one here, or poke one at the Wardrobe in the lobby.</p>
+  <p>Kiwi Coins: <strong id="coins">0</strong>. Win games to earn coins, then spend them at Kiwi's Cosmetics (the doorway in the lobby).</p>
+  <p>Your hats: pick one here, or poke one at the Wardrobe in the lobby.</p>
   <div id="hats"></div>
   <p>Held items: you unlock these by playing.</p>
   <div id="items"></div>
@@ -922,15 +923,25 @@ msgMesh.renderOrder = 999;
 msgMesh.visible = false;
 camera.add(msgMesh);
 
-function showMessage(title, sub) {
+function showMessage(title, sub, extra) {
   mg.fillStyle = 'rgba(14, 20, 32, 0.9)'; mg.fillRect(0, 0, 512, 192);
   mg.textAlign = 'center';
+  const fit = (text, size, bold) => {
+    let fs = size;
+    mg.font = (bold ? 'bold ' : '') + fs + 'px sans-serif';
+    while (mg.measureText(text).width > 470 && fs > 18) { fs -= 2; mg.font = (bold ? 'bold ' : '') + fs + 'px sans-serif'; }
+  };
   mg.fillStyle = '#f2c14e';
-  let fs = 40;
-  mg.font = 'bold ' + fs + 'px sans-serif';
-  while (mg.measureText(title).width > 470 && fs > 20) { fs -= 2; mg.font = 'bold ' + fs + 'px sans-serif'; }
-  mg.fillText(title, 256, 90);
-  mg.fillStyle = '#eef1f6'; mg.font = '34px sans-serif'; mg.fillText(sub, 256, 145);
+  fit(title, 40, true);
+  mg.fillText(title, 256, extra ? 62 : 90);
+  mg.fillStyle = '#eef1f6';
+  fit(sub, extra ? 30 : 34, false);
+  mg.fillText(sub, 256, extra ? 112 : 145);
+  if (extra) {
+    mg.fillStyle = '#7dff6a';
+    fit(extra, 32, true);
+    mg.fillText(extra, 256, 162);
+  }
   msgTex.needsUpdate = true;
   msgMesh.visible = true;
   msgTimer = 6;
@@ -1096,7 +1107,8 @@ function win(pz) {
     runStart = null;
   }
   runLocked = true;
-  showMessage('YOU REACHED THE TOP!', sub);
+  addCoins(COIN_REWARD.onlyup);
+  showMessage('YOU REACHED THE TOP!', sub, '+' + COIN_REWARD.onlyup + ' Kiwi Coins');
   burst(pz.pos);
   pulse(hands[0]);
   pulse(hands[1]);
@@ -1263,7 +1275,8 @@ function winMoon(pz) {
     runStart = null;
   }
   runLocked = true;
-  showMessage('YOU REACHED THE MOON!', sub);
+  addCoins(COIN_REWARD.zerog);
+  showMessage('YOU REACHED THE MOON!', sub, '+' + COIN_REWARD.zerog + ' Kiwi Coins');
   burst(pz.pos);
   pulse(hands[0]);
   pulse(hands[1]);
@@ -1373,13 +1386,14 @@ function buildSantaHat() {
 }
 
 // Add new hats to the end of this list (the number is what other players are sent).
+// `price` is what it costs in Kiwi Coins at the store; a hat with no price is not sold.
 const HATS = [
   { name: 'No hat', build: null },
-  { name: 'Kiwi hat', build: buildKiwiHat },
-  { name: 'Top hat', build: buildTopHat },
-  { name: 'Smores hat', build: buildSmoresHat },
-  { name: 'Mask', build: buildMask, showY: 1.05 },
-  { name: 'Santa hat', build: buildSantaHat },
+  { name: 'Kiwi hat', build: buildKiwiHat, price: 10 },
+  { name: 'Top hat', build: buildTopHat, price: 15 },
+  { name: 'Smores hat', build: buildSmoresHat, price: 20 },
+  { name: 'Mask', build: buildMask, showY: 1.05, price: 25 },
+  { name: 'Santa hat', build: buildSantaHat, price: 15 },
 ];
 
 // A low-poly gorilla: head, floating torso, long arms, big fists.
@@ -1480,6 +1494,8 @@ function makeGorilla(fur = furMat, furLight = furLightMat) {
 const player = makeGorilla();   // your own body (its head stays hidden so it never blocks your view)
 const buddy = makeGorilla();    // the gorilla in the mirror
 buddy.setItemSide('left');      // a mirror swaps left and right
+const storeBuddy = makeGorilla();   // the gorilla in the store's mirror
+storeBuddy.setItemSide('left');
 
 /* ---------- Color computer ---------- */
 const COLORS = [
@@ -1585,8 +1601,36 @@ try {
 } catch (e) { /* no saved color */ }
 selectColor(savedColor);
 
+/* ---------- Kiwi Coins and the hats you own ---------- */
+const COIN_REWARD = { onlyup: 10, zerog: 10, pvp: 15 };
+let kiwiCoins = 0;
+const ownedHats = new Set([0]);           // everyone starts with no hats
+try {
+  kiwiCoins = Math.max(0, parseInt(localStorage.getItem('swing-park-coins'), 10) || 0);
+  for (const n of JSON.parse(localStorage.getItem('swing-park-owned') || '[]')) {
+    if (Number.isInteger(n) && HATS[n]) ownedHats.add(n);
+  }
+} catch (e) { /* nothing saved yet */ }
+const coinsEl = document.getElementById('coins');
+function saveCosmetics() {
+  try {
+    localStorage.setItem('swing-park-coins', String(kiwiCoins));
+    localStorage.setItem('swing-park-owned', JSON.stringify([...ownedHats]));
+  } catch (e) { /* saving is optional */ }
+}
+function refreshCoins() {
+  coinsEl.textContent = String(kiwiCoins);
+  if (coinSignDraw) coinSignDraw();
+}
+function addCoins(n) {
+  kiwiCoins += n;
+  saveCosmetics();
+  refreshCoins();
+}
+
 /* ---------- Wardrobe ---------- */
 let hatIndex = 0;
+let drawWardSign = null;
 const wardGroup = new THREE.Group();
 wardGroup.position.set(-5.2, 0, 1.0);
 wardGroup.rotation.y = Math.atan2(5.2, -1.0);   // faces the spawn point
@@ -1597,13 +1641,17 @@ part(unitBox, material(0x1b2230), wardGroup, 0, 1.45, -0.22, 3.8, 0.7, 0.06);   
   const wc = document.createElement('canvas');
   wc.width = 512; wc.height = 180;
   const wg = wc.getContext('2d');
-  wg.fillStyle = '#10151f'; wg.fillRect(0, 0, 512, 180);
-  wg.fillStyle = '#f2c14e'; wg.font = 'bold 70px sans-serif'; wg.textAlign = 'center';
-  wg.fillText('WARDROBE', 256, 90);
-  wg.fillStyle = '#eef1f6'; wg.font = '32px sans-serif';
-  wg.fillText('Poke a hat to wear it', 256, 140);
   const wt = new THREE.CanvasTexture(wc);
   wt.colorSpace = THREE.SRGBColorSpace;
+  drawWardSign = () => {
+    wg.fillStyle = '#10151f'; wg.fillRect(0, 0, 512, 180);
+    wg.fillStyle = '#f2c14e'; wg.font = 'bold 70px sans-serif'; wg.textAlign = 'center';
+    wg.fillText('WARDROBE', 256, 90);
+    wg.fillStyle = '#eef1f6'; wg.font = '30px sans-serif';
+    wg.fillText(ownedHats.size > 1 ? 'Poke a hat to wear it' : "Buy hats at Kiwi's Cosmetics", 256, 140, 480);
+    wt.needsUpdate = true;
+  };
+  drawWardSign();
   const wsign = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.668), new THREE.MeshBasicMaterial({ map: wt }));
   wsign.position.set(0, 1.45, -0.187);
   wardGroup.add(wsign);
@@ -1622,10 +1670,14 @@ const hatPads = HATS.map((h, k) => {
     wardGroup.add(m);
     wardGroup.userData['m' + k] = m;
   } else {
-    const a = part(unitBox, material(0xd9543c), wardGroup, x, 0.98, 0.05, 0.28, 0.04, 0.04);
+    const cross = new THREE.Group();
+    cross.position.set(x, 0.98, 0.05);
+    wardGroup.add(cross);
+    const a = part(unitBox, material(0xd9543c), cross, 0, 0, 0, 0.28, 0.04, 0.04);
     a.rotation.z = Math.PI / 4;
-    const b = part(unitBox, material(0xd9543c), wardGroup, x, 0.98, 0.05, 0.28, 0.04, 0.04);
+    const b = part(unitBox, material(0xd9543c), cross, 0, 0, 0, 0.28, 0.04, 0.04);
     b.rotation.z = -Math.PI / 4;
+    wardGroup.userData.m0 = cross;
   }
   return pad;
 });
@@ -1643,11 +1695,42 @@ const hatPills = HATS.map((h, k) => {
   return b;
 });
 
+// Only the hats you own are shown in the wardrobe.
+function refreshWardrobe() {
+  const owned = HATS.map((h, k) => k).filter((k) => ownedHats.has(k));
+  wardGroup.updateMatrixWorld(true);
+  HATS.forEach((h, k) => {
+    const s = owned.indexOf(k), on = s >= 0;
+    const x = (s - (owned.length - 1) / 2) * 0.6;
+    const model = wardGroup.userData['m' + k];
+    hatPads[k].visible = on;
+    if (model) model.visible = on;
+    if (on) {
+      hatPads[k].position.x = x;
+      if (model) model.position.x = x;
+      hatPos[k].set(x, h.showY || 1.0, 0.05).applyMatrix4(wardGroup.matrixWorld);
+    } else {
+      hatPos[k].set(0, -100, 0);
+    }
+    hatPills[k].hidden = !on;
+  });
+  if (drawWardSign) drawWardSign();
+}
+
+// Trying a hat on in the store's mirror (nothing is saved or sent to other players).
+function previewHat(i) {
+  player.setHat(i);
+  buddy.setHat(i);
+  storeBuddy.setHat(i);
+}
+function restoreHat() { previewHat(hatIndex); }
+
 function selectHat(i) {
-  if (!HATS[i]) i = 0;
+  if (!HATS[i] || !ownedHats.has(i)) i = 0;
   hatIndex = i;
   player.setHat(i);
   buddy.setHat(i);
+  storeBuddy.setHat(i);
   hatPads.forEach((p, k) => p.material.color.setHex(k === i ? padOn : padOff));
   hatPills.forEach((b, k) => b.setAttribute('aria-pressed', String(k === i)));
   try { localStorage.setItem('swing-park-hat', String(i)); } catch (e) { /* remembering is optional */ }
@@ -1680,7 +1763,240 @@ try {
   const n = parseInt(localStorage.getItem('swing-park-hat'), 10);
   if (n >= 0 && n < HATS.length) savedHat = n;
 } catch (e) { /* no saved hat */ }
+refreshWardrobe();
 selectHat(savedHat);
+
+/* ---------- Kiwi's Cosmetics (the store) ---------- */
+const store = makeArea('store', new THREE.Vector3(0, 0, 1), 0x2a2d36);
+const STORE_MX = -5.2, STORE_MZ = -4.4;      // the store's mirror: center x, and the plane z of its glass
+const shopSlots = [];
+let shopPick = -1, shopPickT = 0;
+let coinSignDraw = null;
+build = store;
+{
+  const grp = store.group;
+  const wallC = 0x6a6c74;
+  addBox(0, -0.25, -2, 16.5, 0.5, 14.5, 0x5b4a3a);     // floor (top at y = 0)
+  addBox(0, 5.25, -2, 17, 0.5, 15, 0x55575e);          // ceiling
+  addBox(0, 2.5, -9.25, 17, 5, 0.5, wallC);            // back wall (inner face at z = -9)
+  addBox(0, 2.5, 5.25, 17, 5, 0.5, wallC);             // front wall
+  addBox(-8.25, 2.5, -2, 0.5, 5, 15, wallC);
+  addBox(8.25, 2.5, -2, 0.5, 5, 15, wallC);
+  const lightM = new THREE.MeshBasicMaterial({ color: 0xfff4d6 });
+  for (const lx of [-5, 0, 5]) {
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.05, 12), lightM);
+    strip.position.set(lx, 4.95, -2);
+    grp.add(strip);
+  }
+
+  // Mirror (stands free, so the reflection has room behind the glass)
+  const frameC = 0x6f8f6f;
+  addBox(STORE_MX - 1.7, 1.3, STORE_MZ, 0.15, 2.6, 0.15, frameC);
+  addBox(STORE_MX + 1.7, 1.3, STORE_MZ, 0.15, 2.6, 0.15, frameC);
+  addBox(STORE_MX, 2.65, STORE_MZ, 3.55, 0.15, 0.15, frameC);
+  const glass = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.3, 2.5),
+    new THREE.MeshBasicMaterial({ color: 0x9fd3ff, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false })
+  );
+  glass.position.set(STORE_MX, 1.3, STORE_MZ);
+  grp.add(glass);
+  store.boxes.push({ min: new THREE.Vector3(STORE_MX - 1.7, 0, STORE_MZ - 0.08), max: new THREE.Vector3(STORE_MX + 1.7, 2.65, STORE_MZ + 0.08) });
+
+  // Signs on the back wall: the shop name and how many coins you have
+  {
+    const c = document.createElement('canvas');
+    c.width = 1024; c.height = 200;
+    const g = c.getContext('2d');
+    g.fillStyle = '#141a2b'; g.fillRect(0, 0, 1024, 200);
+    g.strokeStyle = '#8bd35f'; g.lineWidth = 10; g.strokeRect(8, 8, 1008, 184);
+    g.fillStyle = '#f2f6e8'; g.font = 'bold 110px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText("KIWI'S COSMETICS", 512, 105, 940);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.82), new THREE.MeshBasicMaterial({ map: t }));
+    m.position.set(2.5, 4.2, -8.97);
+    grp.add(m);
+  }
+  {
+    const c = document.createElement('canvas');
+    c.width = 1024; c.height = 160;
+    const g = c.getContext('2d');
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    coinSignDraw = () => {
+      g.fillStyle = '#1b1f2a'; g.fillRect(0, 0, 1024, 160);
+      g.fillStyle = '#7dff4a'; g.font = 'bold 84px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('You have ' + kiwiCoins + ' Kiwi Coin' + (kiwiCoins === 1 ? '' : 's'), 512, 84, 980);
+      t.needsUpdate = true;
+    };
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.656), new THREE.MeshBasicMaterial({ map: t }));
+    m.position.set(2.5, 3.4, -8.97);
+    grp.add(m);
+  }
+
+  // Two shelves with three tiers each. Every hat with a price gets a slot.
+  const UX = [0.5, 4.5];
+  const shelfM = material(0x9c9ea4), boardM = material(0xb9bbc2);
+  for (const ux of UX) {
+    part(unitBox, shelfM, grp, ux, 1.25, -8.9, 2.1, 2.5, 0.1);
+    part(unitBox, shelfM, grp, ux - 1.0, 1.25, -8.65, 0.08, 2.5, 0.5);
+    part(unitBox, shelfM, grp, ux + 1.0, 1.25, -8.65, 0.08, 2.5, 0.5);
+    for (const by of [0.7, 1.4, 2.1]) part(unitBox, boardM, grp, ux, by, -8.65, 2.0, 0.06, 0.5);
+    part(unitBox, boardM, grp, ux, 2.5, -8.65, 2.1, 0.06, 0.5);
+  }
+  const forSale = [];
+  HATS.forEach((hh, k) => { if (hh.price > 0 && hh.build) forSale.push(k); });
+  forSale.slice(0, 18).forEach((k, i) => {
+    const hh = HATS[k];
+    const u = Math.floor(i / 9), tier = Math.floor((i % 9) / 3), col = i % 3;
+    const x = UX[u] + (col - 1) * 0.62, top = 0.73 + tier * 0.7;
+    const model = hh.build();
+    model.scale.setScalar(1.25);
+    model.position.set(x, top + (hh.showY ? hh.showY - 0.8 : -0.06), -8.6);
+    grp.add(model);
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 96;
+    const g = c.getContext('2d');
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.195), new THREE.MeshBasicMaterial({ map: tex }));
+    label.position.set(x, top - 0.14, -8.34);
+    grp.add(label);
+    const slot = {
+      k, model, pos: model.position.clone().add(new THREE.Vector3(0, 0.18, 0)),
+      draw() {
+        g.fillStyle = '#141a2b'; g.fillRect(0, 0, 256, 96);
+        g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillStyle = '#eef1f6'; g.font = 'bold 32px sans-serif';
+        g.fillText(hh.name, 128, 32, 240);
+        const own = ownedHats.has(k);
+        g.fillStyle = own ? '#7dff6a' : '#f2c14e'; g.font = 'bold 34px sans-serif';
+        g.fillText(own ? 'OWNED' : hh.price + ' coins', 128, 72, 240);
+        tex.needsUpdate = true;
+      },
+    };
+    slot.draw();
+    shopSlots.push(slot);
+  });
+
+  // The way back to the lobby
+  addPortal(6, 3.9, Math.PI, 'LOBBY', 'Back to the hub', 0x5fb49c, 'lobby');
+  store.portals[store.portals.length - 1].to = new THREE.Vector3(17.6, 0, 12);
+}
+refreshCoins();
+
+// Touch a hat to try it on and see its price; touch it again to buy it.
+function touchShopItem(i, h) {
+  const s = shopSlots[i], hat = HATS[s.k];
+  pulse(h);
+  if (ownedHats.has(s.k)) {
+    previewHat(s.k);
+    shopPick = -1;
+    showMessage(hat.name, 'You already own this');
+    return;
+  }
+  const need = hat.price - kiwiCoins;
+  if (shopPick === i && shopPickT > 0) {
+    if (need > 0) {
+      showMessage('NOT ENOUGH COINS', 'You need ' + need + ' more Kiwi Coins');
+      return;
+    }
+    kiwiCoins -= hat.price;
+    ownedHats.add(s.k);
+    saveCosmetics();
+    refreshCoins();
+    refreshWardrobe();
+    selectHat(s.k);
+    for (const sl of shopSlots) sl.draw();
+    shopPick = -1;
+    showMessage('YOU BOUGHT THE ' + hat.name.toUpperCase() + '!', 'It is in your Wardrobe now');
+    burst(s.pos);
+    pulse(hands[0]);
+    pulse(hands[1]);
+    return;
+  }
+  shopPick = i;
+  shopPickT = 6;
+  previewHat(s.k);
+  showMessage(hat.name + ' - ' + hat.price + ' coins', need > 0 ? 'You need ' + need + ' more coins' : 'Touch it again to buy');
+}
+
+function pokeShop(h) {
+  if (current !== store) return;
+  let idx = -1, best = 0.25;
+  for (let i = 0; i < shopSlots.length; i++) {
+    const d = h.world.distanceTo(shopSlots[i].pos);
+    if (d < best) { best = d; idx = i; }
+  }
+  if (idx !== h.nearShop) {
+    h.nearShop = idx;
+    if (idx >= 0) touchShopItem(idx, h);
+  }
+}
+
+const sHead = new THREE.Vector3(), sFwd = new THREE.Vector3();
+const sHand = { left: new THREE.Vector3(), right: new THREE.Vector3() };
+function updateStoreMirror(presenting, dt) {
+  const on = current === store;
+  storeBuddy.setVisible(on);
+  if (!on) return;
+  if (presenting) {
+    sHead.set(headPos.x, headPos.y, 2 * STORE_MZ - headPos.z);
+    sFwd.set(fwd.x, fwd.y, -fwd.z);
+    sHand.left.set(pHand.right.x, pHand.right.y, 2 * STORE_MZ - pHand.right.z);
+    sHand.right.set(pHand.left.x, pHand.left.y, 2 * STORE_MZ - pHand.left.z);
+    // The reflection always stays behind the glass.
+    const sx = Math.min(STORE_MX + 1, Math.max(STORE_MX - 1, sHead.x)) - sHead.x;
+    const sz = Math.min(STORE_MZ - 1, Math.max(STORE_MZ - 3.5, sHead.z)) - sHead.z;
+    sHead.x += sx; sHead.z += sz;
+    sHand.left.x += sx; sHand.left.z += sz;
+    sHand.right.x += sx; sHand.right.z += sz;
+    storeBuddy.setAim(buddyAim);
+  } else {
+    const sway = Math.sin(idle * 2) * 0.12;
+    sHead.set(STORE_MX, 1.25, STORE_MZ - 2.5);
+    sFwd.set(0, 0, 1);
+    sHand.left.set(STORE_MX + 0.4, 0.5 + Math.max(0, sway), sHead.z + 0.25);
+    sHand.right.set(STORE_MX - 0.4, 0.5 + Math.max(0, -sway), sHead.z + 0.25);
+  }
+  storeBuddy.update(sHead, sFwd, sHand, noTouch, dt);
+}
+
+/* ---------- The door to the store, on the lobby's east wall ---------- */
+build = lobby;
+{
+  const grp = lobby.group;
+  const DZ = 12;
+  const door = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 2.8), new THREE.MeshBasicMaterial({ color: 0x050607 }));
+  door.position.set(19.72, 1.4, DZ);
+  door.rotation.y = -Math.PI / 2;
+  grp.add(door);
+  const edge = new THREE.MeshBasicMaterial({ color: 0x6fd35f });
+  for (const [w, hh, z, y] of [[0.1, 2.9, DZ - 0.9, 1.4], [0.1, 2.9, DZ + 0.9, 1.4]]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, hh, w), edge);
+    post.position.set(19.68, y, z);
+    grp.add(post);
+  }
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 1.9), edge);
+  lintel.position.set(19.68, 2.85, DZ);
+  grp.add(lintel);
+  const c = document.createElement('canvas');
+  c.width = 1024; c.height = 240;
+  const g = c.getContext('2d');
+  g.fillStyle = '#141a2b'; g.fillRect(0, 0, 1024, 240);
+  g.strokeStyle = '#8bd35f'; g.lineWidth = 10; g.strokeRect(8, 8, 1008, 224);
+  g.fillStyle = '#f2f6e8'; g.font = 'bold 110px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText("KIWI'S COSMETICS", 512, 100, 940);
+  g.fillStyle = '#c5cedb'; g.font = '48px sans-serif';
+  g.fillText('Walk in to shop', 512, 188);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.844), new THREE.MeshBasicMaterial({ map: t }));
+  sign.position.set(19.69, 3.9, DZ);
+  sign.rotation.y = -Math.PI / 2;
+  grp.add(sign);
+  lobby.portals.push({ target: 'store', center: new THREE.Vector3(19.3, 1.4, DZ), radius: 1.1 });
+}
 
 /* ---------- Items you hold (earned) ---------- */
 let moonUnlocked = false;
@@ -1807,6 +2123,7 @@ function selectItem(i) {
   itemIndex = i;
   player.setItem(i);
   buddy.setItem(i);
+  storeBuddy.setItem(i);
   itemPads.forEach((p, k) => p.material.color.setHex(k === i ? padOn : padOff));
   itemPills.forEach((b, k) => b.setAttribute('aria-pressed', String(k === i)));
   try { localStorage.setItem('swing-park-item', String(i)); } catch (e) { /* optional */ }
@@ -2167,19 +2484,21 @@ let current = null;
 let spawnOffset = 0;
 let portalCooldown = 0;
 
-function enterArea(a) {
+function enterArea(a, at) {
+  if (current === store && a !== store) restoreHat();
+  shopPick = -1;
   if (current) current.group.visible = false;
   current = a;
   a.group.visible = true;
   boxes = a.boxes;
   scene.background.setHex(a.sky);
   scene.fog.color.setHex(a.sky);
-  rig.position.copy(a.spawn);
-  rig.position.x += spawnOffset;
+  rig.position.copy(at || a.spawn);
+  if (!at) rig.position.x += spawnOffset;
   vel.set(0, 0, 0);
   samples.length = 0;
   wasTouching = false;
-  for (const h of hands) { h.touching = false; h.hasPrev = false; h.nearIdx = -1; }
+  for (const h of hands) { h.touching = false; h.hasPrev = false; h.nearIdx = -1; h.nearShop = -1; }
   portalCooldown = 1;
   runStart = null;
   zip.state = 'ready'; zip.s = 0; zipPlace();
@@ -2264,6 +2583,7 @@ function step(dt) {
     }
   }
   rideAge -= dt;
+  if (shopPickT > 0) shopPickT -= dt;
   const pushes = [];
   let anyTouch = false;
   let kick = 0;
@@ -2276,6 +2596,7 @@ function step(dt) {
     h.aim.set(0, 0, -1).applyQuaternion(h.controller.quaternion);
     pokeConsole(h);
     pokeWardrobe(h);
+    pokeShop(h);
 
     let touching = contact(h.world, HAND_RADIUS, h.normal);
     if (h.bounceCool > 0) h.bounceCool -= dt;
@@ -2388,7 +2709,7 @@ function step(dt) {
   } else {
     for (const p of current.portals) {
       if (p.target && headWorld.distanceTo(p.center) < p.radius) {
-        enterArea(areas[p.target]);
+        enterArea(areas[p.target], p.to);
         pulse(hands[0]);
         pulse(hands[1]);
         break;
@@ -2482,6 +2803,7 @@ function updateVisuals(presenting, dt) {
     buddy.setVisible(current === lobby);
     buddy.update(bHead, bFwd, bHand, noTouch, dt);
   }
+  updateStoreMirror(presenting, dt);
 }
 
 /* ---------- Multiplayer ---------- */
@@ -2650,7 +2972,13 @@ function onDuelMessage(m) {
       pulse(hands[0]); pulse(hands[1]);
     }
   } else if (m.ev === 'end') {
-    if (idx >= 0) showMessage(m.w === myId ? 'YOU WIN!' : 'YOU LOST', m.w === myId ? 'Nice punching!' : 'Next match starts soon');
+    if (idx >= 0) {
+      const won = m.w === myId;
+      const loserHp = m.w === m.a ? m.hb : m.ha;
+      const paid = won && loserHp < DUEL_MAX_HP;      // you have to land at least one hit to get paid
+      if (paid) addCoins(COIN_REWARD.pvp);
+      showMessage(won ? 'YOU WIN!' : 'YOU LOST', won ? 'Nice punching!' : 'Next match starts soon', paid ? '+' + COIN_REWARD.pvp + ' Kiwi Coins' : undefined);
+    }
     else showMessage(duelName(m.w) + ' WINS!', 'Next match starts soon');
   }
 }
