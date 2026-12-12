@@ -2316,6 +2316,10 @@ function step(dt) {
       }
     }
   }
+  if (knock.lengthSq() > 0.01) {
+    rig.position.addScaledVector(knock, dt);
+    knock.multiplyScalar(Math.exp(-dt * 6));
+  } else knock.set(0, 0, 0);
   updateShots(dt);
   // The hidden cannon on its stand
   if (current === park && cannonPickup.visible) {
@@ -2604,6 +2608,7 @@ const fistPrev = [new THREE.Vector3(), new THREE.Vector3()];
 const fistHas = [false, false];
 const dv1 = new THREE.Vector3(), dv2 = new THREE.Vector3(), dv3 = new THREE.Vector3();
 
+const knock = new THREE.Vector3();   // knockback speed, fades quickly
 const duelMe = () => (duelNow.a && duelNow.a === myId ? 0 : duelNow.b && duelNow.b === myId ? 1 : -1);
 const duelName = (id) => (id === myId ? 'You' : ((roster.get(id) || {}).name || 'Gorilla'));
 
@@ -2611,6 +2616,7 @@ function duelRespawn(idx) {
   rig.position.copy(DUEL_SPAWN[idx === 1 ? 1 : 0]);
   if (idx < 0) rig.position.x += spawnOffset;
   vel.set(0, 0, 0);
+  knock.set(0, 0, 0);
   samples.length = 0;
   wasTouching = false;
   for (const h of hands) { h.touching = false; h.hasPrev = false; }
@@ -2637,8 +2643,7 @@ function onDuelMessage(m) {
         dv1.copy(headWorld).sub(r.head); dv1.y = 0;
         if (dv1.lengthSq() > 0.0001) {
           dv1.normalize();
-          vel.addScaledVector(dv1, 4);
-          rig.position.addScaledVector(dv1, 0.3);
+          knock.addScaledVector(dv1, 7);      // a shove that works even while you hold on
         }
       }
     } else if (m.by === myId) {
