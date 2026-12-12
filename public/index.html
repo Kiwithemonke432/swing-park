@@ -1385,6 +1385,36 @@ function buildSantaHat() {
   return g;
 }
 
+// Liberty Spikes: tall spikes in the same color as your fur, so they follow your color choice.
+const spikeGeo = new THREE.ConeGeometry(1, 1, 8);
+function buildLibertySpikes(fur = furMat) {
+  const g = new THREE.Group();
+  const N = 8;
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2;
+    const s = part(spikeGeo, fur, g, Math.cos(a) * 0.085, 0.235, Math.sin(a) * 0.085, 0.028, 0.22, 0.028);
+    s.rotation.z = -Math.cos(a) * 0.4;
+    s.rotation.x = Math.sin(a) * 0.4;
+  }
+  part(spikeGeo, fur, g, 0, 0.28, 0, 0.032, 0.3, 0.032);
+  return g;
+}
+
+// A pointy party hat with pink, yellow and blue stripes.
+const partyMats = [0xff5fa2, 0xffd23f, 0x4fc3f7].map((c) => new THREE.MeshLambertMaterial({ color: c }));
+function buildPartyHat() {
+  const g = new THREE.Group();
+  const rs = [0.125, 0.092, 0.059, 0.026], seg = 0.11;
+  for (let i = 0; i < 3; i++) {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(rs[i + 1], rs[i], seg, 14), partyMats[i]);
+    m.position.set(0, 0.14 + seg * (i + 0.5), 0);
+    g.add(m);
+  }
+  part(unitSphere, partyMats[1], g, 0, 0.14 + seg * 3 + 0.01, 0, 0.04, 0.04, 0.04);
+  g.rotation.z = -0.12;
+  return g;
+}
+
 // Add new hats to the end of this list (the number is what other players are sent).
 // `price` is what it costs in Kiwi Coins at the store; a hat with no price is not sold.
 const HATS = [
@@ -1394,6 +1424,8 @@ const HATS = [
   { name: 'Smores hat', build: buildSmoresHat, price: 20 },
   { name: 'Mask', build: buildMask, showY: 1.05, price: 25 },
   { name: 'Santa hat', build: buildSantaHat, price: 15 },
+  { name: 'Liberty Spikes', build: buildLibertySpikes, price: 20 },
+  { name: 'Party hat', build: buildPartyHat, price: 15 },
 ];
 
 // A low-poly gorilla: head, floating torso, long arms, big fists.
@@ -1473,7 +1505,7 @@ function makeGorilla(fur = furMat, furLight = furLightMat) {
   function setHat(i) {
     while (hatHolder.children.length) hatHolder.remove(hatHolder.children[0]);
     const h = HATS[i];
-    if (h && h.build) hatHolder.add(h.build());
+    if (h && h.build) hatHolder.add(h.build(fur));
   }
 
   const itemHolder = new THREE.Group();        // rides on the right fist, scaled back to real size
@@ -1657,8 +1689,9 @@ part(unitBox, material(0x1b2230), wardGroup, 0, 1.45, -0.22, 3.8, 0.7, 0.06);   
   wardGroup.add(wsign);
 }
 const padOn = 0x7fd1ae, padOff = 0x3a4358;
+const HAT_GAP = 0.52;
 const hatPads = HATS.map((h, k) => {
-  const x = (k - (HATS.length - 1) / 2) * 0.6;
+  const x = (k - (HATS.length - 1) / 2) * HAT_GAP;
   const pad = new THREE.Mesh(unitCyl, new THREE.MeshBasicMaterial({ color: padOff }));
   pad.scale.set(0.2, 0.02, 0.2);
   pad.position.set(x, 0.81, 0.05);
@@ -1682,7 +1715,7 @@ const hatPads = HATS.map((h, k) => {
   return pad;
 });
 wardGroup.updateMatrixWorld(true);
-const hatPos = HATS.map((h, k) => new THREE.Vector3((k - (HATS.length - 1) / 2) * 0.6, h.showY || 1.0, 0.05).applyMatrix4(wardGroup.matrixWorld));
+const hatPos = HATS.map((h, k) => new THREE.Vector3((k - (HATS.length - 1) / 2) * HAT_GAP, h.showY || 1.0, 0.05).applyMatrix4(wardGroup.matrixWorld));
 
 const hatsEl = document.getElementById('hats');
 const hatPills = HATS.map((h, k) => {
@@ -1701,7 +1734,7 @@ function refreshWardrobe() {
   wardGroup.updateMatrixWorld(true);
   HATS.forEach((h, k) => {
     const s = owned.indexOf(k), on = s >= 0;
-    const x = (s - (owned.length - 1) / 2) * 0.6;
+    const x = (s - (owned.length - 1) / 2) * HAT_GAP;
     const model = wardGroup.userData['m' + k];
     hatPads[k].visible = on;
     if (model) model.visible = on;
@@ -1768,7 +1801,7 @@ selectHat(savedHat);
 
 /* ---------- Kiwi's Cosmetics (the store) ---------- */
 const store = makeArea('store', new THREE.Vector3(0, 0, 1), 0x2a2d36);
-const STORE_MX = -5.2, STORE_MZ = -4.4;      // the store's mirror: center x, and the plane z of its glass
+const STORE_MX = -6.4, STORE_MZ = -5.2;      // the store's mirror: center x, and the plane z of its glass
 const shopSlots = [];
 let shopPick = -1, shopPickT = 0;
 let coinSignDraw = null;
@@ -1791,16 +1824,16 @@ build = store;
 
   // Mirror (stands free, so the reflection has room behind the glass)
   const frameC = 0x6f8f6f;
-  addBox(STORE_MX - 1.7, 1.3, STORE_MZ, 0.15, 2.6, 0.15, frameC);
-  addBox(STORE_MX + 1.7, 1.3, STORE_MZ, 0.15, 2.6, 0.15, frameC);
-  addBox(STORE_MX, 2.65, STORE_MZ, 3.55, 0.15, 0.15, frameC);
+  addBox(STORE_MX - 0.8, 1.5, STORE_MZ, 0.15, 3.0, 0.15, frameC);
+  addBox(STORE_MX + 0.8, 1.5, STORE_MZ, 0.15, 3.0, 0.15, frameC);
+  addBox(STORE_MX, 3.05, STORE_MZ, 1.75, 0.15, 0.15, frameC);
   const glass = new THREE.Mesh(
-    new THREE.PlaneGeometry(3.3, 2.5),
+    new THREE.PlaneGeometry(1.5, 2.95),
     new THREE.MeshBasicMaterial({ color: 0x9fd3ff, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false })
   );
-  glass.position.set(STORE_MX, 1.3, STORE_MZ);
+  glass.position.set(STORE_MX, 1.5, STORE_MZ);
   grp.add(glass);
-  store.boxes.push({ min: new THREE.Vector3(STORE_MX - 1.7, 0, STORE_MZ - 0.08), max: new THREE.Vector3(STORE_MX + 1.7, 2.65, STORE_MZ + 0.08) });
+  store.boxes.push({ min: new THREE.Vector3(STORE_MX - 0.88, 0, STORE_MZ - 0.08), max: new THREE.Vector3(STORE_MX + 0.88, 3.1, STORE_MZ + 0.08) });
 
   // Signs on the back wall: the shop name and how many coins you have
   {
@@ -1814,7 +1847,7 @@ build = store;
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     const m = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.82), new THREE.MeshBasicMaterial({ map: t }));
-    m.position.set(2.5, 4.2, -8.97);
+    m.position.set(0, 4.2, -8.97);
     grp.add(m);
   }
   {
@@ -1830,12 +1863,12 @@ build = store;
       t.needsUpdate = true;
     };
     const m = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.656), new THREE.MeshBasicMaterial({ map: t }));
-    m.position.set(2.5, 3.4, -8.97);
+    m.position.set(0, 3.4, -8.97);
     grp.add(m);
   }
 
   // Two shelves with three tiers each. Every hat with a price gets a slot.
-  const UX = [0.5, 4.5];
+  const UX = [-2.2, 2.2];
   const shelfM = material(0x9c9ea4), boardM = material(0xb9bbc2);
   for (const ux of UX) {
     part(unitBox, shelfM, grp, ux, 1.25, -8.9, 2.1, 2.5, 0.1);
@@ -1848,7 +1881,7 @@ build = store;
   HATS.forEach((hh, k) => { if (hh.price > 0 && hh.build) forSale.push(k); });
   forSale.slice(0, 18).forEach((k, i) => {
     const hh = HATS[k];
-    const u = Math.floor(i / 9), tier = Math.floor((i % 9) / 3), col = i % 3;
+    const u = i % 2, j = Math.floor(i / 2), tier = Math.floor(j / 3), col = j % 3;   // fills both shelves
     const x = UX[u] + (col - 1) * 0.62, top = 0.73 + tier * 0.7;
     const model = hh.build();
     model.scale.setScalar(1.25);
@@ -1946,8 +1979,8 @@ function updateStoreMirror(presenting, dt) {
     sHand.left.set(pHand.right.x, pHand.right.y, 2 * STORE_MZ - pHand.right.z);
     sHand.right.set(pHand.left.x, pHand.left.y, 2 * STORE_MZ - pHand.left.z);
     // The reflection always stays behind the glass.
-    const sx = Math.min(STORE_MX + 1, Math.max(STORE_MX - 1, sHead.x)) - sHead.x;
-    const sz = Math.min(STORE_MZ - 1, Math.max(STORE_MZ - 3.5, sHead.z)) - sHead.z;
+    const sx = Math.min(STORE_MX + 0.35, Math.max(STORE_MX - 0.35, sHead.x)) - sHead.x;
+    const sz = Math.min(STORE_MZ - 1, Math.max(STORE_MZ - 3.2, sHead.z)) - sHead.z;
     sHead.x += sx; sHead.z += sz;
     sHand.left.x += sx; sHand.left.z += sz;
     sHand.right.x += sx; sHand.right.z += sz;
@@ -1956,8 +1989,8 @@ function updateStoreMirror(presenting, dt) {
     const sway = Math.sin(idle * 2) * 0.12;
     sHead.set(STORE_MX, 1.25, STORE_MZ - 2.5);
     sFwd.set(0, 0, 1);
-    sHand.left.set(STORE_MX + 0.4, 0.5 + Math.max(0, sway), sHead.z + 0.25);
-    sHand.right.set(STORE_MX - 0.4, 0.5 + Math.max(0, -sway), sHead.z + 0.25);
+    sHand.left.set(STORE_MX + 0.25, 0.5 + Math.max(0, sway), sHead.z + 0.25);
+    sHand.right.set(STORE_MX - 0.25, 0.5 + Math.max(0, -sway), sHead.z + 0.25);
   }
   storeBuddy.update(sHead, sFwd, sHand, noTouch, dt);
 }
