@@ -1801,7 +1801,7 @@ selectHat(savedHat);
 
 /* ---------- Kiwi's Cosmetics (the store) ---------- */
 const store = makeArea('store', new THREE.Vector3(0, 0, 1), 0x2a2d36);
-const STORE_MX = -6.4, STORE_MZ = -5.2;      // the store's mirror: center x, and the plane z of its glass
+const STORE_MX = -8, STORE_MZ = -1;      // the store's mirror is in the left wall: x of its glass, and its center z
 const shopSlots = [];
 let shopPick = -1, shopPickT = 0;
 let coinSignDraw = null;
@@ -1813,7 +1813,15 @@ build = store;
   addBox(0, 5.25, -2, 17, 0.5, 15, 0x55575e);          // ceiling
   addBox(0, 2.5, -9.25, 17, 5, 0.5, wallC);            // back wall (inner face at z = -9)
   addBox(0, 2.5, 5.25, 17, 5, 0.5, wallC);             // front wall
-  addBox(-8.25, 2.5, -2, 0.5, 5, 15, wallC);
+  // Left wall, with an opening for the mirror (z from -2.5 to 0.5) and a little alcove behind the glass
+  addBox(-8.25, 2.5, -6, 0.5, 5, 7, wallC);
+  addBox(-8.25, 2.5, 3, 0.5, 5, 5, wallC);
+  addBox(-8.25, 4.05, STORE_MZ, 0.5, 1.9, 3.0, wallC);
+  addBox(-9.8, -0.25, STORE_MZ, 3.8, 0.5, 3.6, 0x5b4a3a);        // alcove floor
+  addBox(-9.8, 3.25, STORE_MZ, 3.8, 0.3, 3.6, 0x55575e);         // alcove ceiling
+  addBox(-9.8, 1.5, STORE_MZ - 1.65, 3.8, 3.0, 0.3, 0x7a7c84);   // alcove sides
+  addBox(-9.8, 1.5, STORE_MZ + 1.65, 3.8, 3.0, 0.3, 0x7a7c84);
+  addBox(-11.7, 1.5, STORE_MZ, 0.3, 3.0, 3.6, 0x7a7c84);         // alcove back
   addBox(8.25, 2.5, -2, 0.5, 5, 15, wallC);
   const lightM = new THREE.MeshBasicMaterial({ color: 0xfff4d6 });
   for (const lx of [-5, 0, 5]) {
@@ -1822,18 +1830,19 @@ build = store;
     grp.add(strip);
   }
 
-  // Mirror (stands free, so the reflection has room behind the glass)
+  // Mirror: set into the left wall, facing right. The reflection stands in the alcove behind the glass.
   const frameC = 0x6f8f6f;
-  addBox(STORE_MX - 0.8, 1.5, STORE_MZ, 0.15, 3.0, 0.15, frameC);
-  addBox(STORE_MX + 0.8, 1.5, STORE_MZ, 0.15, 3.0, 0.15, frameC);
-  addBox(STORE_MX, 3.05, STORE_MZ, 1.75, 0.15, 0.15, frameC);
+  addBox(STORE_MX + 0.07, 1.55, STORE_MZ - 1.58, 0.15, 3.1, 0.15, frameC);
+  addBox(STORE_MX + 0.07, 1.55, STORE_MZ + 1.58, 0.15, 3.1, 0.15, frameC);
+  addBox(STORE_MX + 0.07, 3.1, STORE_MZ, 0.15, 0.15, 3.3, frameC);
   const glass = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.5, 2.95),
+    new THREE.PlaneGeometry(3.0, 3.0),
     new THREE.MeshBasicMaterial({ color: 0x9fd3ff, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false })
   );
-  glass.position.set(STORE_MX, 1.5, STORE_MZ);
+  glass.rotation.y = Math.PI / 2;
+  glass.position.set(STORE_MX + 0.04, 1.5, STORE_MZ);
   grp.add(glass);
-  store.boxes.push({ min: new THREE.Vector3(STORE_MX - 0.88, 0, STORE_MZ - 0.08), max: new THREE.Vector3(STORE_MX + 0.88, 3.1, STORE_MZ + 0.08) });
+  store.boxes.push({ min: new THREE.Vector3(STORE_MX - 0.08, 0, STORE_MZ - 1.5), max: new THREE.Vector3(STORE_MX + 0.08, 3.1, STORE_MZ + 1.5) });
 
   // Signs on the back wall: the shop name and how many coins you have
   {
@@ -1867,25 +1876,29 @@ build = store;
     grp.add(m);
   }
 
-  // Two shelves with three tiers each. Every hat with a price gets a slot.
-  const UX = [-2.2, 2.2];
+  // Two tall shelves stand in the middle, facing each other across an aisle. Hats sit on the inner sides.
+  const SHELF_Z0 = -4.0, SHELF_Z1 = -8.4, SHELF_LEN = SHELF_Z0 - SHELF_Z1, SHELF_ZC = (SHELF_Z0 + SHELF_Z1) / 2;
   const shelfM = material(0x9c9ea4), boardM = material(0xb9bbc2);
-  for (const ux of UX) {
-    part(unitBox, shelfM, grp, ux, 1.25, -8.9, 2.1, 2.5, 0.1);
-    part(unitBox, shelfM, grp, ux - 1.0, 1.25, -8.65, 0.08, 2.5, 0.5);
-    part(unitBox, shelfM, grp, ux + 1.0, 1.25, -8.65, 0.08, 2.5, 0.5);
-    for (const by of [0.7, 1.4, 2.1]) part(unitBox, boardM, grp, ux, by, -8.65, 2.0, 0.06, 0.5);
-    part(unitBox, boardM, grp, ux, 2.5, -8.65, 2.1, 0.06, 0.5);
+  const solid = (x0, x1, z0, z1, y1) => store.boxes.push({ min: new THREE.Vector3(Math.min(x0, x1), 0, Math.min(z0, z1)), max: new THREE.Vector3(Math.max(x0, x1), y1, Math.max(z0, z1)) });
+  for (const sgn of [-1, 1]) {
+    part(unitBox, shelfM, grp, sgn * 2.55, 1.25, SHELF_ZC, 0.1, 2.5, SHELF_LEN);          // back panel
+    part(unitBox, shelfM, grp, sgn * 2.25, 1.25, SHELF_Z0, 0.5, 2.5, 0.08);               // end panels
+    part(unitBox, shelfM, grp, sgn * 2.25, 1.25, SHELF_Z1, 0.5, 2.5, 0.08);
+    for (const by of [0.7, 1.4, 2.1, 2.5]) part(unitBox, boardM, grp, sgn * 2.25, by, SHELF_ZC, 0.5, 0.06, SHELF_LEN);
+    solid(sgn * 2.5, sgn * 2.6, SHELF_Z1, SHELF_Z0, 2.5);
+    solid(sgn * 2.0, sgn * 2.5, SHELF_Z0 - 0.04, SHELF_Z0 + 0.04, 2.5);
+    solid(sgn * 2.0, sgn * 2.5, SHELF_Z1 - 0.04, SHELF_Z1 + 0.04, 2.5);
   }
   const forSale = [];
   HATS.forEach((hh, k) => { if (hh.price > 0 && hh.build) forSale.push(k); });
-  forSale.slice(0, 18).forEach((k, i) => {
+  forSale.slice(0, 30).forEach((k, i) => {
     const hh = HATS[k];
-    const u = i % 2, j = Math.floor(i / 2), tier = Math.floor(j / 3), col = j % 3;   // fills both shelves
-    const x = UX[u] + (col - 1) * 0.62, top = 0.73 + tier * 0.7;
+    const sgn = i % 2 ? 1 : -1, j = Math.floor(i / 2);
+    const tier = [1, 0, 2][Math.floor(j / 5)], col = j % 5;        // fills the middle board first
+    const z = SHELF_Z0 - 0.5 - col * 0.8, top = 0.73 + tier * 0.7;
     const model = hh.build();
     model.scale.setScalar(1.25);
-    model.position.set(x, top + (hh.showY ? hh.showY - 0.8 : -0.06), -8.6);
+    model.position.set(sgn * 2.25, top + (hh.showY ? hh.showY - 0.8 : -0.06), z);
     grp.add(model);
     const c = document.createElement('canvas');
     c.width = 256; c.height = 96;
@@ -1893,10 +1906,11 @@ build = store;
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     const label = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.195), new THREE.MeshBasicMaterial({ map: tex }));
-    label.position.set(x, top - 0.14, -8.34);
+    label.position.set(sgn * 2.0 - sgn * 0.01, top - 0.14, z);
+    label.rotation.y = -sgn * Math.PI / 2;
     grp.add(label);
     const slot = {
-      k, model, pos: model.position.clone().add(new THREE.Vector3(0, 0.18, 0)),
+      k, model, pos: model.position.clone().add(new THREE.Vector3(-sgn * 0.12, 0.18, 0)),
       draw() {
         g.fillStyle = '#141a2b'; g.fillRect(0, 0, 256, 96);
         g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -1974,23 +1988,23 @@ function updateStoreMirror(presenting, dt) {
   storeBuddy.setVisible(on);
   if (!on) return;
   if (presenting) {
-    sHead.set(headPos.x, headPos.y, 2 * STORE_MZ - headPos.z);
-    sFwd.set(fwd.x, fwd.y, -fwd.z);
-    sHand.left.set(pHand.right.x, pHand.right.y, 2 * STORE_MZ - pHand.right.z);
-    sHand.right.set(pHand.left.x, pHand.left.y, 2 * STORE_MZ - pHand.left.z);
-    // The reflection always stays behind the glass.
-    const sx = Math.min(STORE_MX + 0.35, Math.max(STORE_MX - 0.35, sHead.x)) - sHead.x;
-    const sz = Math.min(STORE_MZ - 1, Math.max(STORE_MZ - 3.2, sHead.z)) - sHead.z;
+    sHead.set(2 * STORE_MX - headPos.x, headPos.y, headPos.z);
+    sFwd.set(-fwd.x, fwd.y, fwd.z);
+    sHand.left.set(2 * STORE_MX - pHand.right.x, pHand.right.y, pHand.right.z);
+    sHand.right.set(2 * STORE_MX - pHand.left.x, pHand.left.y, pHand.left.z);
+    // The reflection always stays inside the alcove, behind the glass.
+    const sx = Math.min(STORE_MX - 1, Math.max(STORE_MX - 2.9, sHead.x)) - sHead.x;
+    const sz = Math.min(STORE_MZ + 0.9, Math.max(STORE_MZ - 0.9, sHead.z)) - sHead.z;
     sHead.x += sx; sHead.z += sz;
     sHand.left.x += sx; sHand.left.z += sz;
     sHand.right.x += sx; sHand.right.z += sz;
     storeBuddy.setAim(buddyAim);
   } else {
     const sway = Math.sin(idle * 2) * 0.12;
-    sHead.set(STORE_MX, 1.25, STORE_MZ - 2.5);
-    sFwd.set(0, 0, 1);
-    sHand.left.set(STORE_MX + 0.25, 0.5 + Math.max(0, sway), sHead.z + 0.25);
-    sHand.right.set(STORE_MX - 0.25, 0.5 + Math.max(0, -sway), sHead.z + 0.25);
+    sHead.set(STORE_MX - 2, 1.25, STORE_MZ);
+    sFwd.set(1, 0, 0);
+    sHand.left.set(STORE_MX - 1.75, 0.5 + Math.max(0, sway), STORE_MZ + 0.25);
+    sHand.right.set(STORE_MX - 1.75, 0.5 + Math.max(0, -sway), STORE_MZ - 0.25);
   }
   storeBuddy.update(sHead, sFwd, sHand, noTouch, dt);
 }
