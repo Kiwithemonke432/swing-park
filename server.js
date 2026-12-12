@@ -76,7 +76,7 @@ function addScore(mode, name, ms) {
   return list.some((e) => e.n === name && e.ms === ms);
 }
 
-const AREAS = new Set(['lobby', 'park', 'onlyup', 'zerog', 'duel']);
+const AREAS = new Set(['lobby', 'park', 'onlyup', 'zerog', 'duel', 'store']);
 
 // ---------- Duel matches ----------
 // Everyone standing in the duel arena joins a queue. The first two fight; the winner
