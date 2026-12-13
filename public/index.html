@@ -63,6 +63,7 @@ import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
 
 /* ---------- Tuning ---------- */
+let reachNow = 1.8;
 const REACH = 1.8;          // how far your virtual arms extend past your real ones (1 = real size)
 const GRAVITY = 9.8;        // m/s^2
 const MAX_SPEED = 14;       // m/s cap on launch speed
@@ -1429,15 +1430,16 @@ const HATS = [
 ];
 
 // A low-poly gorilla: head, floating torso, long arms, big fists.
-function makeGorilla(fur = furMat, furLight = furLightMat) {
+function makeGorilla(fur = furMat, furLight = furLightMat, look = null) {
+  const skin = look ? look.skin : skinMat, eye = look ? look.eye : darkMat, er = look ? 0.032 : 0.018;
   const head = new THREE.Group();            // the face points along +z
   part(unitSphere, fur, head, 0, 0.02, 0, 0.15, 0.14, 0.15);        // skull
   part(unitSphere, fur, head, 0, 0.12, -0.02, 0.09, 0.07, 0.12);    // crown
-  part(unitSphere, skinMat, head, 0, -0.02, 0.09, 0.1, 0.095, 0.06);   // face
-  part(unitSphere, skinMat, head, 0, -0.06, 0.13, 0.06, 0.04, 0.04);   // muzzle
+  part(unitSphere, skin, head, 0, -0.02, 0.09, 0.1, 0.095, 0.06);   // face
+  part(unitSphere, skin, head, 0, -0.06, 0.13, 0.06, 0.04, 0.04);   // muzzle
   part(unitBox, fur, head, 0, 0.055, 0.12, 0.22, 0.035, 0.05);      // brow
-  part(unitSphere, darkMat, head, 0.04, 0.025, 0.145, 0.018, 0.018, 0.018);
-  part(unitSphere, darkMat, head, -0.04, 0.025, 0.145, 0.018, 0.018, 0.018);
+  part(unitSphere, eye, head, 0.04, 0.025, 0.145, er, er, er);
+  part(unitSphere, eye, head, -0.04, 0.025, 0.145, er, er, er);
   part(unitSphere, fur, head, 0.15, 0, 0, 0.03, 0.04, 0.02);        // ears
   part(unitSphere, fur, head, -0.15, 0, 0, 0.03, 0.04, 0.02);
   const hatHolder = new THREE.Group();
@@ -1457,6 +1459,17 @@ function makeGorilla(fur = furMat, furLight = furLightMat) {
     fists[side] = part(unitSphere, furLight, scene, 0, 0, 0, HAND_RADIUS, HAND_RADIUS, HAND_RADIUS);
   }
 
+  // Monsters get legs, and can be scaled up (S) and lifted so they stand tall.
+  const legs = {}, feet = {};
+  if (look && look.legs) {
+    for (const side of ['left', 'right']) {
+      legs[side] = part(unitCyl, fur, scene, 0, 0, 0, 0.09, 1, 0.09);
+      feet[side] = part(unitSphere, fur, scene, 0, 0, 0, 0.13, 0.07, 0.19);
+    }
+  }
+  let S = 1, lift = 0;
+  const hip = new THREE.Vector3(), foot = new THREE.Vector3(), vis = new THREE.Vector3();
+  function setScale(s, l) { S = s; lift = l; head.scale.setScalar(s); torso.scale.setScalar(s); }
   let yaw = 0, ready = false;
   const tmp = new THREE.Vector3(), shoulder = new THREE.Vector3();
   const dir = new THREE.Vector3(), sideDir = new THREE.Vector3();
@@ -1471,35 +1484,55 @@ function makeGorilla(fur = furMat, furLight = furLightMat) {
       yaw += ready ? diff * Math.min(1, dt * 8) : diff;
       ready = true;
     }
+    vis.set(headPos.x, headPos.y + lift, headPos.z);
     torso.rotation.y = yaw;
-    torso.position.set(headPos.x, headPos.y - 0.5, headPos.z);
-    head.position.copy(headPos);
-    head.lookAt(tmp.copy(headPos).add(fwd));
+    torso.position.set(vis.x, vis.y - 0.5 * S, vis.z);
+    head.position.copy(vis);
+    head.lookAt(tmp.copy(vis).add(fwd));
     for (const side of ['left', 'right']) {
       const s = side === 'left' ? 1 : -1;   // a character's left is its local +x
       sideDir.set(Math.cos(yaw) * s, 0, -Math.sin(yaw) * s);
-      shoulder.copy(torso.position).addScaledVector(sideDir, 0.26);
-      shoulder.y += 0.2;
+      shoulder.copy(torso.position).addScaledVector(sideDir, 0.26 * S);
+      shoulder.y += 0.2 * S;
       const p = handPos[side];
       fists[side].position.copy(p);
-      fists[side].scale.setScalar(HAND_RADIUS * (touching[side] ? 1.25 : 1));
+      fists[side].scale.setScalar(HAND_RADIUS * S * (touching[side] ? 1.25 : 1));
       dir.copy(p).sub(shoulder);
       const len = dir.length();
       arms[side].position.copy(shoulder).addScaledVector(dir, 0.5);
-      arms[side].scale.set(0.055, Math.max(len, 0.001), 0.055);
+      arms[side].scale.set(0.055 * S, Math.max(len, 0.001), 0.055 * S);
       arms[side].quaternion.setFromUnitVectors(UP, dir.normalize());
+      if (legs[side]) {
+        hip.copy(torso.position).addScaledVector(sideDir, 0.16 * S);
+        hip.y -= 0.34 * S;
+        foot.set(hip.x, headPos.y - 1.5 + 0.07 * S, hip.z);
+        dir.copy(foot).sub(hip);
+        const ll = Math.max(dir.length(), 0.05);
+        legs[side].position.copy(hip).addScaledVector(dir, 0.5);
+        legs[side].scale.set(0.09 * S, ll, 0.09 * S);
+        legs[side].quaternion.setFromUnitVectors(UP, dir.normalize());
+        feet[side].position.set(foot.x + Math.sin(yaw) * 0.08 * S, foot.y, foot.z + Math.cos(yaw) * 0.08 * S);
+        feet[side].rotation.y = yaw;
+        feet[side].scale.set(0.13 * S, 0.07 * S, 0.19 * S);
+      }
     }
   }
 
-  function setVisible(on, withHead = true) {
+  function setVisible(on, withHead = true, withBody = true) {
     head.visible = on && withHead;
-    torso.visible = on;
-    for (const side of ['left', 'right']) arms[side].visible = fists[side].visible = on;
+    torso.visible = on && withBody;
+    for (const side of ['left', 'right']) {
+      arms[side].visible = fists[side].visible = on;
+      if (legs[side]) legs[side].visible = feet[side].visible = on && withBody;
+    }
   }
 
   function remove() {
     scene.remove(head, torso);
-    for (const side of ['left', 'right']) scene.remove(arms[side], fists[side]);
+    for (const side of ['left', 'right']) {
+      scene.remove(arms[side], fists[side]);
+      if (legs[side]) scene.remove(legs[side], feet[side]);
+    }
   }
 
   function setHat(i) {
@@ -1520,7 +1553,7 @@ function makeGorilla(fur = furMat, furLight = furLightMat) {
     if (it && it.build) itemHolder.add(it.build());
   }
 
-  return { update, setVisible, remove, setHat, setItem, setAim, setItemSide };
+  return { update, setVisible, remove, setHat, setItem, setAim, setItemSide, setScale };
 }
 
 const player = makeGorilla();   // your own body (its head stays hidden so it never blocks your view)
@@ -2295,7 +2328,7 @@ const cannonPickup = new THREE.Group();
   cannonPickup.add(spin);
   cannonPickup.userData.spin = spin;
   cannonPickup.position.set(14, 0, -17.2);        // out the back of the blue tower
-  cannonPickup.visible = !cannonUnlocked;
+  cannonPickup.visible = false;                  // no longer findable; people who already unlocked it keep it
   areas.park.group.add(cannonPickup);
 }
 const cannonPoint = new THREE.Vector3(14, 1.45, -17.2);
@@ -2461,6 +2494,133 @@ const avg = new THREE.Vector3();
 const rideVel = new THREE.Vector3();     // speed of the moving thing you were last carried by
 let rideAge = 0;
 const headWorld = new THREE.Vector3();
+
+/* ---------- The moderator room: the lobby, but gold ---------- */
+const modRoom = makeArea('mod', new THREE.Vector3(0, 0, 9), 0x4a3a10);
+const MOD_MX = -15, MOD_MZ = -1;            // the mirror in the left wall: x of its glass, center z
+const modPads = [];
+const modBuddy = makeGorilla();             // the gorilla in the moderator room's mirror
+modBuddy.setItemSide('left');
+const MOD_PADS = [
+  { label: 'NO TAG', css: '#d5dbe8' },
+  { label: 'OWNER', css: '#ffcf3a' },
+  { label: 'DEV', css: '#ff4d4d' },
+  { label: 'MODERATOR', css: '#4da3ff' },
+  { label: 'MOD MENU', css: '#7fd1ae', sub: 'wrist panel' },
+];
+build = modRoom;
+{
+  const grp = modRoom.group;
+  const gold = 0xd9a92e, goldDark = 0x9c7716, goldLight = 0xf0cd6a;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#e2b73f'; g.fillRect(0, 0, 128, 128);
+  g.fillStyle = '#cfa02e'; g.fillRect(0, 0, 64, 64); g.fillRect(64, 64, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(30, 30);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.MeshLambertMaterial({ map: tex }));
+  floor.rotation.x = -Math.PI / 2;
+  grp.add(floor);
+  modRoom.boxes.push({ min: new THREE.Vector3(-15, -5, -15), max: new THREE.Vector3(15, 0, 15) });
+
+  addBox(0, 4, -15.25, 31, 8, 0.5, gold);
+  addBox(0, 4, 15.25, 31, 8, 0.5, gold);
+  addBox(15.25, 4, 0, 0.5, 8, 31, gold);
+  addBox(0, 8.25, 0, 31, 0.5, 31, 0xf2d57a);
+  // Left wall, with an opening for the mirror and an alcove behind the glass
+  addBox(-15.25, 4, -9, 0.5, 8, 13, gold);
+  addBox(-15.25, 4, 8, 0.5, 8, 15, gold);
+  addBox(-15.25, 5.55, MOD_MZ, 0.5, 4.9, 3.0, gold);
+  addBox(MOD_MX - 1.8, -0.25, MOD_MZ, 3.8, 0.5, 3.6, 0x8a6a1a);
+  addBox(MOD_MX - 1.8, 3.25, MOD_MZ, 3.8, 0.3, 3.6, goldDark);
+  addBox(MOD_MX - 1.8, 1.5, MOD_MZ - 1.65, 3.8, 3.0, 0.3, goldLight);
+  addBox(MOD_MX - 1.8, 1.5, MOD_MZ + 1.65, 3.8, 3.0, 0.3, goldLight);
+  addBox(MOD_MX - 3.7, 1.5, MOD_MZ, 0.3, 3.0, 3.6, goldLight);
+  const frameC = 0x8a6a1a;
+  addBox(MOD_MX + 0.07, 1.55, MOD_MZ - 1.58, 0.15, 3.1, 0.15, frameC);
+  addBox(MOD_MX + 0.07, 1.55, MOD_MZ + 1.58, 0.15, 3.1, 0.15, frameC);
+  addBox(MOD_MX + 0.07, 3.1, MOD_MZ, 0.15, 0.15, 3.3, frameC);
+  const glass = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.0, 3.0),
+    new THREE.MeshBasicMaterial({ color: 0xfff0b8, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false })
+  );
+  glass.rotation.y = Math.PI / 2;
+  glass.position.set(MOD_MX + 0.04, 1.5, MOD_MZ);
+  grp.add(glass);
+  modRoom.boxes.push({ min: new THREE.Vector3(MOD_MX - 0.08, 0, MOD_MZ - 1.5), max: new THREE.Vector3(MOD_MX + 0.08, 3.1, MOD_MZ + 1.5) });
+
+  // Gold pillars in the corners and warm light strips
+  for (const [x, z] of [[-12, -12], [12, -12], [-12, 12], [12, 12]]) addBox(x, 4, z, 1, 8, 1, goldLight);
+  const stripMat = new THREE.MeshBasicMaterial({ color: 0xfff4cf });
+  for (const sz of [-9, -3, 3, 9]) {
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(26, 0.06, 0.5), stripMat);
+    strip.position.set(0, 7.96, sz);
+    grp.add(strip);
+  }
+  // A golden runner from the spawn to the pedestals
+  part(unitBox, material(0xb8891e), grp, 0, 0.012, 0, 3, 0.024, 20);
+
+  // Sign on the back wall
+  {
+    const sc = document.createElement('canvas');
+    sc.width = 1536; sc.height = 384;
+    const sg2 = sc.getContext('2d');
+    sg2.fillStyle = '#2b1f06'; sg2.fillRect(0, 0, 1536, 384);
+    sg2.strokeStyle = '#f0cd6a'; sg2.lineWidth = 18; sg2.strokeRect(14, 14, 1508, 356);
+    sg2.fillStyle = '#ffd95a'; sg2.font = 'bold 190px sans-serif';
+    sg2.textAlign = 'center'; sg2.textBaseline = 'middle';
+    sg2.fillText('MODERATOR ROOM', 768, 200, 1400);
+    const t2 = new THREE.CanvasTexture(sc);
+    t2.colorSpace = THREE.SRGBColorSpace;
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(12, 3), new THREE.MeshBasicMaterial({ map: t2 }));
+    sign.position.set(0, 5.3, -14.95);
+    grp.add(sign);
+  }
+
+  // Five pedestals: no tag, the three tags, and the Mod Menu
+  MOD_PADS.forEach((pd, i) => {
+    const x = -4 + i * 2;
+    part(unitCyl, material(goldDark), grp, x, 0.4, -8, 0.45, 0.8, 0.45);
+    part(unitCyl, material(goldLight), grp, x, 0.82, -8, 0.52, 0.04, 0.52);
+    const lc = document.createElement('canvas');
+    lc.width = 512; lc.height = 176;
+    const lg = lc.getContext('2d');
+    lg.fillStyle = 'rgba(20, 14, 4, 0.85)'; lg.fillRect(0, 0, 512, 176);
+    lg.strokeStyle = pd.css; lg.lineWidth = 8; lg.strokeRect(4, 4, 504, 168);
+    lg.textAlign = 'center'; lg.textBaseline = 'middle';
+    lg.fillStyle = pd.css; lg.font = 'bold ' + (pd.label.length > 7 ? 84 : 110) + 'px sans-serif';
+    lg.fillText(pd.label, 256, pd.sub ? 70 : 88, 480);
+    if (pd.sub) { lg.fillStyle = '#e8dcc0'; lg.font = '40px sans-serif'; lg.fillText(pd.sub, 256, 138, 480); }
+    const lt = new THREE.CanvasTexture(lc);
+    lt.colorSpace = THREE.SRGBColorSpace;
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 0.62), new THREE.MeshBasicMaterial({ map: lt }));
+    label.position.set(x, 1.75, -8);
+    grp.add(label);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.58, 0.04, 8, 32), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(x, 0.9, -8);
+    ring.visible = false;
+    grp.add(ring);
+    modPads.push({ i, ring, pos: new THREE.Vector3(x, 1.15, -8) });
+  });
+
+  addPortal(10, -12.5, 0, 'LOBBY', 'Back to the lobby', 0xe0b340, 'lobby');
+}
+
+// The big kiwi on the Kiwis Club signs is the way in (only with the Kiwi Cannon in your hand).
+const KIWI_DOORS = [new THREE.Vector3(-5.72, 5.7, -19.3), new THREE.Vector3(5.72, 5.7, 19.3)];
+const kiwiRings = KIWI_DOORS.map((p, i) => {
+  const m = new THREE.Group();
+  m.add(new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.07, 10, 48), new THREE.MeshBasicMaterial({ color: 0xffd84a })));
+  m.add(new THREE.Mesh(new THREE.CircleGeometry(1.4, 40), new THREE.MeshBasicMaterial({ color: 0xffd84a, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false })));
+  m.position.copy(p);
+  m.position.z += i === 0 ? 0.35 : -0.35;
+  m.visible = false;
+  lobby.group.add(m);
+  return m;
+});
 
 /* ---------- Duel: two islands and a bridge ---------- */
 const duel = makeArea('duel', new THREE.Vector3(-20, 0, 0), 0x9ed8ef);
@@ -2726,13 +2886,14 @@ function step(dt) {
   for (const h of hands) {
     if (!h.active) { h.touching = false; h.hasPrev = false; continue; }
     // Virtual hand = real hand, stretched away from the head by REACH.
-    h.eff.copy(h.grip.position).sub(head).multiplyScalar(REACH).add(head);
+    h.eff.copy(h.grip.position).sub(head).multiplyScalar(reachNow).add(head);
     h.world.copy(h.eff).add(rig.position);
     h.aim.set(0, 0, -1).applyQuaternion(h.controller.quaternion);
     pokeConsole(h);
     pokeRoomComputer(h);
     pokeWardrobe(h);
     pokeShop(h);
+    pokeModRoom(h);
 
     let touching = contact(h.world, HAND_RADIUS, h.normal);
     if (h.bounceCool > 0) h.bounceCool -= dt;
@@ -2809,11 +2970,13 @@ function step(dt) {
       vel.clampLength(0, MAX_SPEED);
       samples.length = 0;
     }
-    if (!current.zeroG) vel.y -= GRAVITY * dt;
+    if (flyOn && isStaff()) flyThrust(dt);
+    else if (!current.zeroG) vel.y -= GRAVITY * dt;
     rig.position.addScaledVector(vel, dt);
   }
   wasTouching = zipping ? false : anyTouch;
 
+  heldUpdate();
   collideBody();
 
   if (rig.position.y < -20 || Math.abs(rig.position.x) > 95 || Math.abs(rig.position.z) > 95) {
@@ -2846,6 +3009,19 @@ function step(dt) {
     for (const p of current.portals) {
       if (p.target && headWorld.distanceTo(p.center) < p.radius) {
         enterArea(areas[p.target], p.to);
+        pulse(hands[0]);
+        pulse(hands[1]);
+        break;
+      }
+    }
+  }
+
+  // Staff: fly into the big kiwi on the Kiwis Club sign with the Kiwi Cannon in your hand
+  if (current === lobby && portalCooldown <= 0 && itemIndex === CANNON && isStaff()) {
+    for (const kp of KIWI_DOORS) {
+      if (headWorld.distanceTo(kp) < 1.35) {
+        enterArea(modRoom);
+        showMessage('MODERATOR ROOM', 'Welcome, staff');
         pulse(hands[0]);
         pulse(hands[1]);
         break;
@@ -2910,8 +3086,15 @@ function updateVisuals(presenting, dt) {
     buddyAim.set(myAim.x, myAim.y, -myAim.z);
     player.setAim(myAim);
     buddy.setAim(buddyAim);
-    player.setVisible(true, false);
-    player.update(headPos, fwd, pHand, pTouch, dt);
+    if (monsterOn) {
+      player.setVisible(false);
+      playerMon.setVisible(true, false, false);      // just the giant arms and fists
+      playerMon.update(headPos, fwd, pHand, pTouch, dt);
+    } else {
+      playerMon.setVisible(false);
+      player.setVisible(true, false);
+      player.update(headPos, fwd, pHand, pTouch, dt);
+    }
 
     // Mirror gorilla: your pose reflected across the plane z = MIRROR_Z.
     bHead.set(headPos.x, headPos.y, 2 * MIRROR_Z - headPos.z);
@@ -2930,6 +3113,7 @@ function updateVisuals(presenting, dt) {
   } else {
     // Desktop preview: the mirror gorilla idles by itself.
     player.setVisible(false);
+    playerMon.setVisible(false);
     idle += dt;
     const sway = Math.sin(idle * 2) * 0.12;
     bHead.set(0, 1.25 + Math.sin(idle * 3) * 0.02, MIRROR_Z - 2.5);
@@ -2940,6 +3124,32 @@ function updateVisuals(presenting, dt) {
     buddy.update(bHead, bFwd, bHand, noTouch, dt);
   }
   updateStoreMirror(presenting, dt);
+  updateModMirror(presenting, dt);
+}
+
+function updateModMirror(presenting, dt) {
+  const on = current === modRoom;
+  modBuddy.setVisible(on);
+  if (!on) return;
+  if (presenting) {
+    sHead.set(2 * MOD_MX - headPos.x, headPos.y, headPos.z);
+    sFwd.set(-fwd.x, fwd.y, fwd.z);
+    sHand.left.set(2 * MOD_MX - pHand.right.x, pHand.right.y, pHand.right.z);
+    sHand.right.set(2 * MOD_MX - pHand.left.x, pHand.left.y, pHand.left.z);
+    const sx = Math.min(MOD_MX - 1, Math.max(MOD_MX - 2.9, sHead.x)) - sHead.x;
+    const sz = Math.min(MOD_MZ + 0.9, Math.max(MOD_MZ - 0.9, sHead.z)) - sHead.z;
+    sHead.x += sx; sHead.z += sz;
+    sHand.left.x += sx; sHand.left.z += sz;
+    sHand.right.x += sx; sHand.right.z += sz;
+    modBuddy.setAim(buddyAim);
+  } else {
+    const sway = Math.sin(idle * 2) * 0.12;
+    sHead.set(MOD_MX - 2, 1.25, MOD_MZ);
+    sFwd.set(1, 0, 0);
+    sHand.left.set(MOD_MX - 1.75, 0.5 + Math.max(0, sway), MOD_MZ + 0.25);
+    sHand.right.set(MOD_MX - 1.75, 0.5 + Math.max(0, -sway), MOD_MZ - 0.25);
+  }
+  modBuddy.update(sHead, sFwd, sHand, noTouch, dt);
 }
 
 /* ---------- Multiplayer ---------- */
@@ -3023,6 +3233,8 @@ function removeRemote(id) {
   const r = remotes.get(id);
   if (!r) return;
   r.gorilla.remove();
+  if (r.monG) r.monG.remove();
+  if (r.titleSprite) { scene.remove(r.titleSprite); r.titleSprite.material.map.dispose(); r.titleSprite.material.dispose(); }
   scene.remove(r.tag);
   if (r.hpBar) { scene.remove(r.hpBar); r.hpTex.dispose(); r.hpBar.material.dispose(); }
   r.tag.material.map.dispose();
@@ -3035,6 +3247,265 @@ function removeRemote(id) {
 function clearRemotes() {
   for (const id of [...remotes.keys()]) removeRemote(id);
   roster.clear();
+}
+
+/* ---------- Staff: tags over your head, the Mod Menu, Fly and Monster ---------- */
+const TITLES = [
+  null,
+  { name: 'OWNER', css: '#ffcf3a' },
+  { name: 'DEV', css: '#ff4d4d' },
+  { name: 'MODERATOR', css: '#4da3ff' },
+];
+let modTag = 0, modMenuOn = false, flyOn = false, monsterOn = false;
+try {
+  modTag = Math.min(3, Math.max(0, parseInt(localStorage.getItem('swing-park-modtag'), 10) || 0));
+  modMenuOn = localStorage.getItem('swing-park-modmenu') === '1';
+} catch (e) { /* nothing saved */ }
+const isStaff = () => cannonUnlocked;          // the Kiwi Cannon is the staff key
+const myTitle = () => (isStaff() ? modTag : 0);
+const netSend = (o) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
+
+const monFur = new THREE.MeshLambertMaterial({ color: 0x050506 });
+const monEye = new THREE.MeshBasicMaterial({ color: 0xff2a1a });
+const MON_S = 2.4, MON_LIFT = 1.1;
+function makeMonster() {
+  const g = makeGorilla(monFur, monFur, { skin: monFur, eye: monEye, legs: true });
+  g.setScale(MON_S, MON_LIFT);
+  return g;
+}
+const playerMon = makeMonster();
+playerMon.setVisible(false);
+
+function makeTitleSprite(t) {
+  const T = TITLES[t];
+  const c = document.createElement('canvas');
+  c.width = 768; c.height = 160;
+  const g = c.getContext('2d');
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = 'bold 118px sans-serif';
+  g.lineJoin = 'round'; g.lineWidth = 18; g.strokeStyle = 'rgba(0, 0, 0, 0.85)';
+  g.strokeText(T.name, 384, 84, 730);
+  g.fillStyle = T.css;
+  g.fillText(T.name, 384, 84, 730);
+  const tex = new THREE.CanvasTexture(c);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
+  sp.scale.set(2.1, 0.44, 1);
+  scene.add(sp);
+  return sp;
+}
+
+function updateTitle(r, extra) {
+  const t = r.title | 0;
+  if (r.titleShown !== t) {
+    if (r.titleSprite) { scene.remove(r.titleSprite); r.titleSprite.material.map.dispose(); r.titleSprite.material.dispose(); r.titleSprite = null; }
+    if (t > 0 && TITLES[t]) r.titleSprite = makeTitleSprite(t);
+    r.titleShown = t;
+  }
+  if (r.titleSprite) {
+    r.titleSprite.visible = true;
+    r.titleSprite.position.set(r.head.x, r.head.y + 0.52 + extra + 0.36, r.head.z);
+  }
+}
+
+// The Mod Menu: a little panel on your left wrist. Poke a button with your other fist.
+const MM_PW = 256, MM_PH = 352, MM_W = 0.27, MM_H = MM_W * MM_PH / MM_PW;
+const mmCanvas = document.createElement('canvas');
+mmCanvas.width = MM_PW; mmCanvas.height = MM_PH;
+const mmg = mmCanvas.getContext('2d');
+const mmTex = new THREE.CanvasTexture(mmCanvas);
+mmTex.colorSpace = THREE.SRGBColorSpace;
+const mmGroup = new THREE.Group();
+mmGroup.add(new THREE.Mesh(new THREE.PlaneGeometry(MM_W, MM_H), new THREE.MeshBasicMaterial({ map: mmTex })));
+scene.add(mmGroup);
+mmGroup.visible = false;
+const MM_BUTTONS = [{ label: 'FLY', x: 20, y: 88, w: 216, h: 100 }, { label: 'MONSTER', x: 20, y: 212, w: 216, h: 100 }];
+let mmDirty = true;
+function mmDraw() {
+  const g = mmg;
+  g.fillStyle = '#241a05'; g.fillRect(0, 0, MM_PW, MM_PH);
+  g.strokeStyle = '#f0cd6a'; g.lineWidth = 8; g.strokeRect(4, 4, MM_PW - 8, MM_PH - 8);
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = '#ffd95a'; g.font = 'bold 38px sans-serif';
+  g.fillText('MOD MENU', 128, 48);
+  MM_BUTTONS.forEach((b, i) => {
+    const on = i === 0 ? flyOn : monsterOn;
+    g.fillStyle = on ? '#3aa86a' : '#4a3a14';
+    g.fillRect(b.x, b.y, b.w, b.h);
+    g.fillStyle = '#fff4cf'; g.font = 'bold 36px sans-serif';
+    g.fillText(b.label, b.x + b.w / 2, b.y + 38, b.w - 10);
+    g.font = '28px sans-serif';
+    g.fillStyle = on ? '#d8ffe6' : '#cdb98a';
+    g.fillText(on ? 'ON' : 'OFF', b.x + b.w / 2, b.y + 74);
+  });
+  g.fillStyle = '#cdb98a'; g.font = '20px sans-serif';
+  g.fillText('Fly: hold a trigger', 128, 332);
+  mmTex.needsUpdate = true;
+}
+
+function setFly(on) {
+  flyOn = on && isStaff();
+  mmDirty = true;
+  showMessage(flyOn ? 'FLY ON' : 'FLY OFF', flyOn ? 'Hold a trigger to fly where you point' : '');
+}
+
+const grabbed = [0, 0];                         // the player each of your fists is holding
+function setMonster(on) {
+  monsterOn = on && isStaff();
+  reachNow = monsterOn ? REACH * 1.6 : REACH;
+  if (!monsterOn) releaseAllGrabs();
+  mmDirty = true;
+  showMessage(monsterOn ? 'MONSTER' : 'NORMAL AGAIN', monsterOn ? 'Squeeze the grip to pick up a player' : '');
+}
+
+function flyThrust(dt) {
+  for (const h of hands) {
+    if (!h.active) continue;
+    if (itemIndex === CANNON && h.side === 'right') continue;       // that trigger fires the cannon
+    const trig = h.gamepad && h.gamepad.buttons && h.gamepad.buttons[0];
+    if (trig && trig.pressed) vel.addScaledVector(h.aim, 22 * dt);
+  }
+  vel.multiplyScalar(Math.exp(-1.1 * dt));
+  vel.clampLength(0, 12);
+}
+
+// Picking up players (Monster): the player you hold follows your fist until you let go.
+function releaseGrab(si, h) {
+  if (!grabbed[si]) return;
+  const v = h && h.hv ? h.hv.clone().clampLength(0, 12) : new THREE.Vector3();
+  netSend({ t: 'grab', v: grabbed[si], on: 0, hd: si, vel: [v.x, v.y, v.z] });
+  grabbed[si] = 0;
+}
+function releaseAllGrabs() {
+  for (const h of hands) releaseGrab(h.side === 'left' ? 0 : 1, h);
+}
+const mdv = new THREE.Vector3(), mpt = new THREE.Vector3();
+function monsterTick(dt) {
+  for (const h of hands) {
+    const si = h.side === 'left' ? 0 : 1;
+    if (!h.active) { releaseGrab(si, h); continue; }
+    if (!h.hv) { h.hv = new THREE.Vector3(); h.hw = new THREE.Vector3().copy(h.world); }
+    mdv.copy(h.world).sub(h.hw).divideScalar(Math.max(dt, 0.001));
+    h.hv.lerp(mdv, 0.35);
+    h.hw.copy(h.world);
+    const grip = h.gamepad && h.gamepad.buttons && h.gamepad.buttons[1] && h.gamepad.buttons[1].pressed;
+    if (grabbed[si] && (!grip || !remotes.has(grabbed[si]))) releaseGrab(si, h);
+    if (grip && !grabbed[si]) {
+      let best = null, bd = 1.2;
+      for (const r of remotes.values()) {
+        if (r.area !== current.id || current === duel || grabbed.includes(r.id)) continue;
+        mpt.copy(r.head); mpt.y -= 0.3;
+        const d = h.world.distanceTo(mpt);
+        if (d < bd) { bd = d; best = r; }
+      }
+      if (best) {
+        grabbed[si] = best.id;
+        netSend({ t: 'grab', v: best.id, on: 1, hd: si, vel: [0, 0, 0] });
+        pulse(h);
+      }
+    }
+  }
+}
+
+// If a monster picks YOU up, your body follows its fist (at most 20 seconds, then 3 seconds of safety).
+let heldBy = 0, heldHand = 1, heldAt = 0, grabImmune = 0;
+function releaseHeld(v) {
+  if (!heldBy) return;
+  heldBy = 0;
+  grabImmune = performance.now() + 3000;
+  if (v) vel.set(v[0], v[1], v[2]);
+  samples.length = 0;
+  wasTouching = false;
+}
+function heldUpdate() {
+  if (!heldBy) return;
+  const r = remotes.get(heldBy);
+  if (!r || r.area !== current.id || current === duel || performance.now() - heldAt > 20000) { releaseHeld(); return; }
+  const t = heldHand ? r.hands.right : r.hands.left;
+  rig.position.set(t.x - camera.position.x, t.y + 0.1 - camera.position.y, t.z - camera.position.z);
+  vel.set(0, 0, 0);
+  samples.length = 0;
+  wasTouching = false;
+}
+function onGrabMessage(m) {
+  if (m.on) {
+    if (heldBy || performance.now() < grabImmune || current === duel || !remotes.has(m.by)) return;
+    heldBy = m.by; heldHand = m.hd ? 1 : 0; heldAt = performance.now();
+    showMessage('PICKED UP!', 'A monster has you');
+    pulse(hands[0]); pulse(hands[1]);
+  } else if (m.by === heldBy) {
+    releaseHeld(Array.isArray(m.vel) ? m.vel : null);
+  }
+}
+
+// Turning the Mod Menu off (or losing staff status) turns Fly and Monster off too.
+function staffGuard() {
+  if (isStaff() && modMenuOn) return;
+  if (flyOn) setFly(false);
+  if (monsterOn) setMonster(false);
+}
+
+function equipModPad(i) {
+  try {
+    if (i === 4) {
+      modMenuOn = !modMenuOn;
+      localStorage.setItem('swing-park-modmenu', modMenuOn ? '1' : '0');
+    } else {
+      modTag = i;
+      localStorage.setItem('swing-park-modtag', String(i));
+    }
+  } catch (e) { /* optional */ }
+  if (i === 4) showMessage(modMenuOn ? 'MOD MENU ON' : 'MOD MENU OFF', modMenuOn ? 'It is on your left wrist' : '');
+  else showMessage(i ? TITLES[i].name + ' TAG ON' : 'TAG OFF', i ? 'Everyone can see it over your head' : '');
+}
+function pokeModRoom(h) {
+  if (current !== modRoom || !isStaff()) return;
+  let idx = -1, best = 0.45;
+  for (const p of modPads) {
+    const d = h.world.distanceTo(p.pos);
+    if (d < best) { best = d; idx = p.i; }
+  }
+  if (idx !== h.nearMod) {
+    h.nearMod = idx;
+    if (idx >= 0) { equipModPad(idx); pulse(h); }
+  }
+}
+
+const mmV = new THREE.Vector3();
+function staffTick(dt, presenting) {
+  const staff = isStaff();
+  const showRings = current === lobby && staff && itemIndex === CANNON;
+  kiwiRings.forEach((m, i) => { m.visible = showRings; if (showRings) m.scale.setScalar(1 + Math.sin(performance.now() / 300 + i) * 0.04); });
+  if (current === modRoom) {
+    for (const p of modPads) p.ring.visible = staff && (p.i === 4 ? modMenuOn : modTag === p.i);
+  }
+  staffGuard();
+  if (monsterOn) monsterTick(dt);
+
+  // The wrist panel
+  const lh = hands.find((h) => h.side === 'left' && h.active);
+  const show = presenting && staff && modMenuOn && !!lh;
+  mmGroup.visible = show;
+  if (!show) return;
+  if (mmDirty) { mmDirty = false; mmDraw(); }
+  mmGroup.position.copy(lh.world);
+  mmGroup.position.y += 0.2;
+  mmGroup.lookAt(headWorld);
+  mmGroup.updateMatrixWorld(true);
+  for (const h of hands) {
+    if (!h.active || h === lh) continue;
+    mmV.copy(h.world);
+    mmGroup.worldToLocal(mmV);
+    let k = -1;
+    if (mmV.z > -0.09 && mmV.z < 0.14 && Math.abs(mmV.x) < MM_W / 2 && Math.abs(mmV.y) < MM_H / 2) {
+      const u = (mmV.x + MM_W / 2) / MM_W * MM_PW, v = (MM_H / 2 - mmV.y) / MM_H * MM_PH;
+      k = MM_BUTTONS.findIndex((b) => u >= b.x && u <= b.x + b.w && v >= b.y && v <= b.y + b.h);
+    }
+    if (k !== h.nearBtn) {
+      h.nearBtn = k;
+      if (k === 0) { setFly(!flyOn); pulse(h); }
+      else if (k === 1) { setMonster(!monsterOn); pulse(h); }
+    }
+  }
 }
 
 /* ---------- Duel: matches, health and punches ---------- */
@@ -3287,6 +3758,8 @@ function onNetMessage(m) {
     setScores(m.scores);
   } else if (m.t === 'duel') {
     onDuelMessage(m);
+  } else if (m.t === 'grab') {
+    onGrabMessage(m);
   } else if (m.t === 'shot') {
     const r = remotes.get(m.id);
     if (r && m.a === current.id && Array.isArray(m.o) && Array.isArray(m.d)) {
@@ -3316,6 +3789,8 @@ function onNetMessage(m) {
     if (Array.isArray(m.ar)) { r.aim.fromArray(m.ar); if (r.aim.lengthSq() > 0.01) r.aim.normalize(); else r.aim.set(0, 0, -1); }
     r.touch.left = !!m.tl;
     r.touch.right = !!m.tr;
+    r.mon = !!m.mn;
+    r.title = m.tt | 0;
     if (r.first) {
       r.head.copy(r.tHead); r.fwd.copy(r.tFwd);
       r.hands.left.copy(r.tHands.left); r.hands.right.copy(r.tHands.right);
@@ -3609,7 +4084,7 @@ function netTick(dt, presenting) {
       ws.send(JSON.stringify({
         t: 'p', a: current.id, c: colorIndex, hat: hatIndex, item: itemIndex,
         h: toArr(headPos), f: toArr(fwd), l: toArr(pHand.left), r: toArr(pHand.right),
-        tl: pTouch.left, tr: pTouch.right, ar: toArr(myAim),
+        tl: pTouch.left, tr: pTouch.right, ar: toArr(myAim), tt: myTitle(), mn: monsterOn ? 1 : 0,
       }));
     }
   }
@@ -3618,16 +4093,27 @@ function netTick(dt, presenting) {
   for (const r of [...remotes.values()]) {
     if (now - r.seen > STALE_MS) { removeRemote(r.id); continue; }
     const here = r.area === current.id;
-    r.gorilla.setVisible(here);
+    const mon = !!r.mon && here;
+    if (mon && !r.monG) r.monG = makeMonster();
+    r.gorilla.setVisible(here && !mon);
+    if (r.monG) r.monG.setVisible(mon);
     r.tag.visible = here;
+    if (r.titleSprite) r.titleSprite.visible = false;
     if (!here) continue;
     r.head.lerp(r.tHead, k);
     r.fwd.lerp(r.tFwd, k);
     r.hands.left.lerp(r.tHands.left, k);
     r.hands.right.lerp(r.tHands.right, k);
-    r.gorilla.setAim(r.aim);
-    r.gorilla.update(r.head, q.copy(r.fwd).normalize(), r.hands, r.touch, dt);
-    r.tag.position.set(r.head.x, r.head.y + 0.52, r.head.z);
+    q.copy(r.fwd).normalize();
+    if (mon) {
+      r.monG.update(r.head, q, r.hands, r.touch, dt);
+    } else {
+      r.gorilla.setAim(r.aim);
+      r.gorilla.update(r.head, q, r.hands, r.touch, dt);
+    }
+    const extra = mon ? MON_LIFT + 0.14 * MON_S : 0;
+    r.tag.position.set(r.head.x, r.head.y + 0.52 + extra, r.head.z);
+    updateTitle(r, extra);
   }
 }
 
@@ -3693,6 +4179,7 @@ renderer.setAnimationLoop(() => {
   netTick(dt, presenting);
   duelTick(dt, presenting);
   rcTick(dt);
+  staffTick(dt, presenting);
   updateVoice(dt);
   renderer.render(scene, camera);
 });
