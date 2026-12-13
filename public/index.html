@@ -3234,6 +3234,7 @@ function removeRemote(id) {
   if (!r) return;
   r.gorilla.remove();
   if (r.monG) r.monG.remove();
+  if (r.mir) r.mir.remove();
   if (r.titleSprite) { scene.remove(r.titleSprite); r.titleSprite.material.map.dispose(); r.titleSprite.material.dispose(); }
   scene.remove(r.tag);
   if (r.hpBar) { scene.remove(r.hpBar); r.hpTex.dispose(); r.hpBar.material.dispose(); }
@@ -3505,6 +3506,53 @@ function staffTick(dt, presenting) {
       if (k === 0) { setFly(!flyOn); pulse(h); }
       else if (k === 1) { setMonster(!monsterOn); pulse(h); }
     }
+  }
+}
+
+/* ---------- Mirrors show everyone standing in front of them ---------- */
+let mirrorDefs = null;
+const mA = new THREE.Vector3(), mB = new THREE.Vector3();
+const mHands = { left: new THREE.Vector3(), right: new THREE.Vector3() };
+const mAim = new THREE.Vector3();
+function mirrorRemotes(dt) {
+  if (!mirrorDefs) {
+    mirrorDefs = {
+      lobby: { perp: 'z', lat: 'x', c: MIRROR_Z, latC: 0, lo: -1, hi: 1, pLo: MIRROR_Z - 3.5, pHi: MIRROR_Z - 1 },
+      store: { perp: 'x', lat: 'z', c: STORE_MX, latC: STORE_MZ, lo: STORE_MZ - 0.9, hi: STORE_MZ + 0.9, pLo: STORE_MX - 2.9, pHi: STORE_MX - 1 },
+      mod: { perp: 'x', lat: 'z', c: MOD_MX, latC: MOD_MZ, lo: MOD_MZ - 0.9, hi: MOD_MZ + 0.9, pLo: MOD_MX - 2.9, pHi: MOD_MX - 1 },
+    };
+  }
+  const m = mirrorDefs[current.id];
+  for (const r of remotes.values()) {
+    const show = !!m && r.area === current.id && !r.mon && r.head;
+    let ok = false;
+    if (show) {
+      const front = r.head[m.perp] - m.c;
+      ok = front > -0.5 && front < 14 && Math.abs(r.head[m.lat] - m.latC) < 5;
+    }
+    if (!ok) { if (r.mir) r.mir.setVisible(false); continue; }
+    if (!r.mir) {
+      r.mir = makeGorilla(r.fur, r.furLight);
+      r.mir.setItemSide('left');
+      r.mirHat = -1; r.mirItem = -1;
+    }
+    if (r.mirHat !== r.hat) { r.mir.setHat(r.hat); r.mirHat = r.hat; }
+    if (r.mirItem !== r.item) { r.mir.setItem(r.item); r.mirItem = r.item; }
+    const P = m.perp, L = m.lat;
+    // Reflect a point: the distance behind the glass equals the distance in front of it.
+    const refl = (src, out) => { out.copy(src); out[P] = 2 * m.c - src[P]; return out; };
+    refl(r.head, mA);
+    const sl = Math.min(m.hi, Math.max(m.lo, mA[L])) - mA[L];
+    const sp = Math.min(m.pHi, Math.max(m.pLo, mA[P])) - mA[P];
+    const put = (src, out) => { refl(src, out); out[L] += sl; out[P] += sp; return out; };
+    put(r.head, mA);
+    mB.copy(r.fwd).normalize(); mB[P] = -mB[P];
+    put(r.hands.right, mHands.left);
+    put(r.hands.left, mHands.right);
+    mAim.copy(r.aim); mAim[P] = -mAim[P];
+    r.mir.setVisible(true);
+    r.mir.setAim(mAim);
+    r.mir.update(mA, mB, mHands, noTouch, dt);
   }
 }
 
@@ -4115,6 +4163,7 @@ function netTick(dt, presenting) {
     r.tag.position.set(r.head.x, r.head.y + 0.52 + extra, r.head.z);
     updateTitle(r, extra);
   }
+  mirrorRemotes(dt);
 }
 
 connect();
