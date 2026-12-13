@@ -215,7 +215,7 @@ wss.on('connection', (ws) => {
         rooms.set(code, r);
       }
       if (r.size >= MAX_PER_ROOM) { send(ws, { t: 'full', why: 'room' }); ws.close(); return; }
-      const color = Number.isInteger(msg.color) && msg.color >= 0 && msg.color < 8 ? msg.color : 0;
+      const color = Number.isInteger(msg.color) && msg.color >= 0 && msg.color < 64 ? msg.color : 0;
       const hat = Number.isInteger(msg.hat) && msg.hat >= 0 && msg.hat < 16 ? msg.hat : 0;
       const item = Number.isInteger(msg.item) && msg.item >= 0 && msg.item < 16 ? msg.item : 0;
       me = { id: nextId++, name: cleanText(msg.name, 12, 'Gorilla'), color, hat, item, ws, area: 'lobby', lastP: now, pos: null, mon: 0 };
@@ -235,7 +235,7 @@ wss.on('connection', (ws) => {
     if (msg.t === 'p') {
       const h = vec3(msg.h), f = vec3(msg.f), l = vec3(msg.l), r = vec3(msg.r);
       if (!h || !f || !l || !r || !AREAS.has(msg.a)) return;
-      const color = Number.isInteger(msg.c) && msg.c >= 0 && msg.c < 8 ? msg.c : me.color;
+      const color = Number.isInteger(msg.c) && msg.c >= 0 && msg.c < 64 ? msg.c : me.color;
       me.color = color;
       const hat = Number.isInteger(msg.hat) && msg.hat >= 0 && msg.hat < 16 ? msg.hat : me.hat;
       me.hat = hat;
@@ -262,6 +262,14 @@ wss.on('connection', (ws) => {
       const v = Array.isArray(msg.vel) && msg.vel.length === 3 && msg.vel.every((n) => typeof n === 'number' && Number.isFinite(n))
         ? msg.vel.map((n) => Math.max(-15, Math.min(15, n))) : [0, 0, 0];
       send(victim.ws, { t: 'grab', by: me.id, on: msg.on ? 1 : 0, hd: msg.hd ? 1 : 0, vel: v });
+      return;
+    }
+
+    if (msg.t === 'rename') {
+      if (now - (me.lastRename || 0) < 1500) return;
+      me.lastRename = now;
+      me.name = cleanText(msg.name, 12, me.name);
+      broadcast(room, { t: 'name', id: me.id, name: me.name }, me.id);
       return;
     }
 
