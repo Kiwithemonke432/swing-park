@@ -76,7 +76,7 @@ function addScore(mode, name, ms) {
   return list.some((e) => e.n === name && e.ms === ms);
 }
 
-const AREAS = new Set(['lobby', 'park', 'onlyup', 'zerog', 'duel', 'store']);
+const AREAS = new Set(['lobby', 'park', 'onlyup', 'zerog', 'duel', 'store', 'mod']);
 
 // ---------- Duel matches ----------
 // Everyone standing in the duel arena joins a queue. The first two fight; the winner
@@ -218,7 +218,7 @@ wss.on('connection', (ws) => {
       const color = Number.isInteger(msg.color) && msg.color >= 0 && msg.color < 8 ? msg.color : 0;
       const hat = Number.isInteger(msg.hat) && msg.hat >= 0 && msg.hat < 16 ? msg.hat : 0;
       const item = Number.isInteger(msg.item) && msg.item >= 0 && msg.item < 16 ? msg.item : 0;
-      me = { id: nextId++, name: cleanText(msg.name, 12, 'Gorilla'), color, hat, item, ws, area: 'lobby', lastP: now, pos: null };
+      me = { id: nextId++, name: cleanText(msg.name, 12, 'Gorilla'), color, hat, item, ws, area: 'lobby', lastP: now, pos: null, mon: 0 };
       room = r;
       roomCode = code;
       send(ws, {
@@ -246,8 +246,22 @@ wss.on('connection', (ws) => {
       me.area = msg.a;
       me.pos = h;
       me.lastP = now;
+      const tt = Number.isInteger(msg.tt) && msg.tt >= 0 && msg.tt < 4 ? msg.tt : 0;
+      const mn = msg.mn ? 1 : 0;
+      me.mon = mn;
       if (wasArea !== msg.a && (wasArea === 'duel' || msg.a === 'duel')) duelChanged(room, me.id);
-      broadcast(room, { t: 'p', id: me.id, a: msg.a, c: color, hat, item, h, f, l, r, ar: ar || undefined, tl: !!msg.tl, tr: !!msg.tr }, me.id);
+      broadcast(room, { t: 'p', id: me.id, a: msg.a, c: color, hat, item, h, f, l, r, ar: ar || undefined, tl: !!msg.tl, tr: !!msg.tr, tt, mn }, me.id);
+      return;
+    }
+
+    // A monster picks a player up (or lets go). Only the player being held hears about it.
+    if (msg.t === 'grab') {
+      if (msg.on && (!me.mon || me.area === 'duel')) return;
+      const victim = room.get(msg.v);
+      if (!victim || victim === me || victim.area !== me.area || victim.area === 'duel') return;
+      const v = Array.isArray(msg.vel) && msg.vel.length === 3 && msg.vel.every((n) => typeof n === 'number' && Number.isFinite(n))
+        ? msg.vel.map((n) => Math.max(-15, Math.min(15, n))) : [0, 0, 0];
+      send(victim.ws, { t: 'grab', by: me.id, on: msg.on ? 1 : 0, hd: msg.hd ? 1 : 0, vel: v });
       return;
     }
 
