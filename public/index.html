@@ -988,6 +988,151 @@ function updateMover(m, t) {
   if (m.onUpdate) m.onUpdate(m);
 }
 
+// Platform skins for Only Up: every platform is one merged mesh (one draw call) shaped like a real object.
+// The standing surface is always exactly the old box, so the climb is just as hard as before.
+const platGeo = {
+  box: new THREE.BoxGeometry(1, 1, 1).toNonIndexed(),
+  sph: new THREE.SphereGeometry(1, 12, 8).toNonIndexed(),
+  cyl: new THREE.CylinderGeometry(1, 1, 1, 12).toNonIndexed(),
+  cone: new THREE.ConeGeometry(1, 1, 12).toNonIndexed(),
+};
+const platSkinMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+const skinHidden = new THREE.MeshBasicMaterial({ visible: false });
+function makeSkin() {
+  const pos = [], nor = [], col = [];
+  const mat = new THREE.Matrix4(), nm = new THREE.Matrix3(), q = new THREE.Quaternion(), eu = new THREE.Euler();
+  const pp = new THREE.Vector3(), ss = new THREE.Vector3(), v = new THREE.Vector3(), cc = new THREE.Color();
+  return {
+    add(kind, x, y, z, sx, sy, sz, color, rx = 0, ry = 0, rz = 0) {
+      const g = platGeo[kind];
+      eu.set(rx, ry, rz); q.setFromEuler(eu);
+      mat.compose(pp.set(x, y, z), q, ss.set(sx, sy, sz));
+      nm.getNormalMatrix(mat);
+      cc.set(color);
+      const pa = g.attributes.position, na = g.attributes.normal;
+      for (let i = 0; i < pa.count; i++) {
+        v.fromBufferAttribute(pa, i).applyMatrix4(mat); pos.push(v.x, v.y, v.z);
+        v.fromBufferAttribute(na, i).applyMatrix3(nm).normalize(); nor.push(v.x, v.y, v.z);
+        col.push(cc.r, cc.g, cc.b);
+      }
+    },
+    mesh() {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      return new THREE.Mesh(geo, platSkinMat);
+    },
+  };
+}
+function buildSkin(kind, w, h, d, tint, seed) {
+  const s = makeSkin();
+  const T = h / 2, m = Math.min(w, d);
+  let rs = seed * 9301 + 49297;
+  const rnd = () => { rs = (rs * 9301 + 49297) % 233280; return rs / 233280; };
+  const hang = (color, f) => {                       // a chunk of rock hanging under the platform
+    const ch = m * f;
+    s.add('cone', 0, -T - ch / 2, 0, m * 0.38, ch, m * 0.38, color, Math.PI);
+  };
+  if (kind === 'rock') {
+    s.add('box', 0, 0, 0, w, h, d, 0x8d9099);
+    s.add('box', 0, -h * 0.35, 0, w + 0.02, h * 0.3, d + 0.02, 0x6f727b);
+    s.add('box', 0, T - 0.03, 0, w, 0.06, d, 0xa3a7b0);
+    const r = Math.min(0.6, Math.max(0.25, h * 0.7));
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([a, b], k) => s.add('sph', a * w / 2, T - 0.75 * r, b * d / 2, r, r * 0.75, r, k % 2 ? 0x7d8089 : 0x9a9da6));
+    hang(0x6b6e77, 0.55);
+    s.add('box', -w * 0.15, T + 0.015, d * 0.1, w * 0.3, 0.03, d * 0.25, 0x5aa33f);
+  } else if (kind === 'island') {
+    s.add('box', 0, -0.07, 0, w, h - 0.14, d, 0x7b5233);
+    s.add('box', 0, T - 0.07, 0, w, 0.14, d, 0x62b34d);
+    hang(0x6b4a30, 0.6);
+    const blooms = [0xff5d73, 0xffd34e, 0xffffff, 0xc08cff];
+    for (let k = 0; k < 4; k++) {
+      const fx = (rnd() - 0.5) * w * 0.8, fz = (rnd() - 0.5) * d * 0.8;
+      s.add('box', fx, T + 0.04, fz, 0.02, 0.08, 0.02, 0x3f8a3a);
+      s.add('sph', fx, T + 0.1, fz, 0.05, 0.05, 0.05, blooms[k]);
+    }
+    if (w >= 4.5) {                                  // the big resting islands get a little tree
+      s.add('cyl', w * 0.36, T + 0.55, -d * 0.36, 0.12, 1.1, 0.12, 0x7a4f2a);
+      s.add('sph', w * 0.36, T + 1.35, -d * 0.36, 0.62, 0.55, 0.62, 0x3f9e4d);
+      s.add('sph', w * 0.36 + 0.25, T + 1.7, -d * 0.36, 0.42, 0.4, 0.42, 0x4fb35a);
+    }
+  } else if (kind === 'kiwi') {
+    s.add('box', 0, 0, 0, w, h, d, 0x7a5a36);
+    s.add('box', 0, T - 0.05, 0, w - 0.1, 0.1, d - 0.1, 0x7fb83a);
+    s.add('cyl', 0, T + 0.01, 0, m * 0.16, 0.02, m * 0.16, 0xeef5b8);
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2;
+      s.add('sph', Math.cos(a) * m * 0.29, T + 0.015, Math.sin(a) * m * 0.29, 0.035, 0.012, 0.025, 0x151515, 0, -a, 0);
+    }
+    hang(0x7a5a36, 0.45);
+  } else if (kind === 'planks') {
+    s.add('box', 0, -0.03, 0, w, h - 0.06, d, 0x6e4a2a);
+    const n = Math.max(2, Math.min(9, Math.ceil(d / 0.5)));
+    for (let k = 0; k < n; k++) s.add('box', 0, T - 0.03, -d / 2 + (k + 0.5) * d / n, w, 0.06, d / n - 0.015, k % 2 ? 0xb98350 : 0xa87343);
+    s.add('box', w * 0.3, -h * 0.2, 0, 0.12, h * 0.4 + 0.05, d + 0.04, 0x4f341c);
+    s.add('box', -w * 0.3, -h * 0.2, 0, 0.12, h * 0.4 + 0.05, d + 0.04, 0x4f341c);
+  } else if (kind === 'crate') {
+    s.add('box', 0, 0, 0, w, h, d, 0xb5833f);
+    const t = Math.min(0.1, h * 0.4), c = 0x7a5426;
+    for (const sy of [-1, 1]) for (const sz of [-1, 1]) s.add('box', 0, sy * (T - t / 2), sz * (d / 2 - t / 2), w + 0.02, t, t, c);
+    for (const sy of [-1, 1]) for (const sx of [-1, 1]) s.add('box', sx * (w / 2 - t / 2), sy * (T - t / 2), 0, t, t, d + 0.02, c);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) s.add('box', sx * (w / 2 - t / 2), 0, sz * (d / 2 - t / 2), t, h + 0.02, t, c);
+    s.add('box', 0, T + 0.01, 0, Math.hypot(w, d) - t * 2, 0.02, t * 0.9, c, 0, -Math.atan2(d, w), 0);
+  } else if (kind === 'books') {
+    const n = Math.max(2, Math.min(7, Math.round(h / 0.22))), th = h / n;
+    const cols = [0xc0392b, 0x2e6fb5, 0x2f8f5b, 0xd18a1f, 0x7a4fa8, 0x1f8a8a];
+    for (let k = 0; k < n; k++) {
+      const top = k === n - 1, off = top ? 0 : (rnd() - 0.5) * 0.1;
+      const col = cols[Math.floor(rnd() * cols.length)];
+      const y = -T + (k + 0.5) * th;
+      s.add('box', off, y, off, w, th * 0.9, d, col);
+      s.add('box', off, y, d / 2 + off + 0.012, w * 0.92, th * 0.55, 0.03, 0xf3ead2);
+      s.add('box', off, y, -d / 2 + off - 0.005, w, th * 0.9, 0.02, 0xe0b94a);
+    }
+  } else if (kind === 'cake') {
+    const f = Math.max(0.12, h * 0.3);
+    s.add('box', 0, -f / 2, 0, w, h - f, d, 0xf0d9a0);
+    s.add('box', 0, T - f / 2, 0, w + 0.06, f, d + 0.06, tint);
+    for (let k = 0; k < 5; k++) {
+      const dx = (rnd() - 0.5) * w * 0.9;
+      s.add('box', dx, T - f - 0.06, d / 2 + 0.03, 0.12, 0.2, 0.04, tint);
+    }
+    s.add('sph', -w * 0.18, T + 0.05, 0, 0.07, 0.07, 0.07, 0xd2232f);
+    s.add('sph', w * 0.18, T + 0.05, d * 0.1, 0.07, 0.07, 0.07, 0xd2232f);
+    const sp = [0xffffff, 0xffe14d, 0x59d0ff, 0xff7ad9];
+    for (let k = 0; k < 8; k++) s.add('box', (rnd() - 0.5) * w * 0.8, T + 0.18 * 0 + 0.012, (rnd() - 0.5) * d * 0.8, 0.07, 0.025, 0.02, sp[k % 4], 0, rnd() * 3, 0);
+  } else if (kind === 'candy') {
+    const n = Math.max(4, Math.round(w / 0.35) & ~1);
+    for (let k = 0; k < n; k++) s.add('box', -w / 2 + (k + 0.5) * w / n, 0, 0, w / n, h, d, k % 2 ? 0xffffff : 0xe63a52);
+    for (const sx of [-1, 1]) s.add('cone', sx * (w / 2 + 0.14), 0, 0, Math.min(h * 0.7, d * 0.4), 0.3, Math.min(h * 0.7, d * 0.4), 0xe63a52, 0, 0, -sx * Math.PI / 2);
+  } else {                                           // cloud
+    s.add('box', 0, 0, 0, w, h, d, 0xf4f8ff);
+    const r0 = Math.max(0.35, Math.min(0.7, h * 0.8));
+    const nx = Math.max(2, Math.round(w / 0.9)), nz = Math.max(2, Math.round(d / 0.9));
+    for (let k = 0; k <= nx; k++) for (const sz of [-1, 1]) {
+      const r = r0 * (0.8 + rnd() * 0.4);
+      s.add('sph', -w / 2 + k * w / nx, T - 0.8 * r, sz * d / 2, r, r * 0.8, r, k % 2 ? 0xffffff : 0xe8f0fc);
+    }
+    for (let k = 1; k < nz; k++) for (const sx of [-1, 1]) {
+      const r = r0 * (0.8 + rnd() * 0.4);
+      s.add('sph', sx * w / 2, T - 0.8 * r, -d / 2 + k * d / nz, r, r * 0.8, r, k % 2 ? 0xffffff : 0xe8f0fc);
+    }
+    for (let k = 0; k < 3; k++) {
+      const r = r0 * 0.9;
+      s.add('sph', (rnd() - 0.5) * w * 0.7, -T, (rnd() - 0.5) * d * 0.7, r, r * 0.6, r, 0xdde7f7);
+    }
+  }
+  return s.mesh();
+}
+const SKIN_KINDS = [
+  ['rock', 'island', 'kiwi', 'planks'],
+  ['crate', 'books', 'island', 'rock'],
+  ['cake', 'candy', 'kiwi', 'cloud'],
+  ['books', 'crate', 'cloud', 'planks'],
+  ['candy', 'cake', 'cloud', 'kiwi'],
+];
+
 {
   // Sandy ground
   const c = document.createElement('canvas');
@@ -1054,6 +1199,9 @@ function updateMover(m, t) {
     else if (i % 4 === 3) th = 0.35;                 // thin slab
     const color = rest ? 0x5fb49c : hue.setHSL(0.02 + t * 0.8, 0.62, 0.6).getHex();
     const p = addBox(x, y - th / 2, z, sxz, th, szz, color);
+    const kind = rest ? 'island' : i === 9 ? 'cloud' : i === 16 ? 'candy' : i === 23 ? 'planks' : SKIN_KINDS[Math.floor(i / 6)][i % 4];
+    p.mesh.material = skinHidden;                    // the box still does the collisions; this object is what you see
+    p.mesh.add(buildSkin(kind, sxz, th, szz, color, i));
     if (moving) {
       build.movers.push({
         mesh: p.mesh, box: p.box, size: p.size,
