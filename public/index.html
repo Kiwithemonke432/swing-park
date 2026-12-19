@@ -1520,16 +1520,34 @@ function buildMask() {
 }
 
 // Smiley mask: a round yellow face with two oval eyes and a big smile.
-const smileYellowMat = new THREE.MeshLambertMaterial({ color: 0xf3cf0a });
+const smileYellowMat = new THREE.MeshLambertMaterial({ color: 0xf3cf0a, emissive: 0x8a7400 });
+const smileDiscGeo = new THREE.CylinderGeometry(1, 1, 1, 36);
 const smileBlackMat = new THREE.MeshBasicMaterial({ color: 0x0a0a0a });
 function buildSmileyMask() {
   const g = new THREE.Group();
-  part(unitSphere, smileYellowMat, g, 0, -0.005, 0.115, 0.15, 0.15, 0.045);
-  for (const side of [-1, 1]) part(unitSphere, smileBlackMat, g, side * 0.045, 0.04, 0.158, 0.014, 0.03, 0.008);
-  const smile = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.008, 6, 20, Math.PI), smileBlackMat);
-  smile.rotation.z = Math.PI;
-  smile.position.set(0, 0.015, 0.158);
-  g.add(smile);
+  const R = 0.17, Z = 0.2115;                       // a flat yellow disc held just in front of the face
+  const disc = part(smileDiscGeo, smileYellowMat, g, 0, -0.01, 0.2, R, 0.02, R);
+  disc.rotation.x = Math.PI / 2;
+  for (const side of [-1, 1]) part(unitSphere, smileBlackMat, g, side * 0.2 * R, -0.01 + 0.16 * R, Z, 0.07 * R, 0.12 * R, 0.004);
+  // The smile is a curved ribbon: thick in the middle, thin at the ends, with a small curl at each tip.
+  const pts = [], N = 32;
+  for (let i = 0; i <= N; i++) {
+    const t = -1 + 2 * i / N;
+    const cx = 0.68 * R * t, cy = -0.01 - 0.1 * R - 0.33 * R * (1 - t * t);
+    const th = (0.012 + 0.09 * (1 - t * t)) * R;
+    pts.push(cx, cy + th / 2, Z, cx, cy - th / 2, Z);
+  }
+  const idx = [];
+  for (let i = 0; i < N; i++) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  geo.setIndex(idx);
+  const ribbon = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x0a0a0a, side: THREE.DoubleSide }));
+  g.add(ribbon);
+  for (const side of [-1, 1]) {
+    const tip = part(unitSphere, smileBlackMat, g, side * 0.74 * R, -0.01 - 0.1 * R + 0.035 * R, Z, 0.05 * R, 0.035 * R, 0.004);
+    tip.rotation.z = -side * 0.5;
+  }
   return g;
 }
 
