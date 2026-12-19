@@ -1519,6 +1519,41 @@ function buildMask() {
   return g;
 }
 
+// Smiley mask: a round yellow face with two oval eyes and a big smile.
+const smileYellowMat = new THREE.MeshLambertMaterial({ color: 0xf3cf0a });
+const smileBlackMat = new THREE.MeshBasicMaterial({ color: 0x0a0a0a });
+function buildSmileyMask() {
+  const g = new THREE.Group();
+  part(unitSphere, smileYellowMat, g, 0, -0.005, 0.115, 0.15, 0.15, 0.045);
+  for (const side of [-1, 1]) part(unitSphere, smileBlackMat, g, side * 0.045, 0.04, 0.158, 0.014, 0.03, 0.008);
+  const smile = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.008, 6, 20, Math.PI), smileBlackMat);
+  smile.rotation.z = Math.PI;
+  smile.position.set(0, 0.015, 0.158);
+  g.add(smile);
+  return g;
+}
+
+// Elf hat: a green pointed cap with a red band and a golden bell on the drooping tip.
+const elfGreenMat = new THREE.MeshLambertMaterial({ color: 0x2f9e4a });
+const elfRedMat = new THREE.MeshLambertMaterial({ color: 0xc4232c });
+const elfGoldMat = new THREE.MeshLambertMaterial({ color: 0xf2c14e, emissive: 0x4a3600 });
+function buildElfHat() {
+  const g = new THREE.Group();
+  part(unitCyl, elfRedMat, g, 0, 0.165, 0, 0.16, 0.05, 0.16);            // band
+  const tilt = new THREE.Group();
+  tilt.position.set(0, 0.18, 0);
+  tilt.rotation.z = -0.25;
+  g.add(tilt);
+  part(santaConeGeo, elfGreenMat, tilt, 0, 0.16, 0, 0.14, 0.32, 0.14);   // the cap
+  const tip = new THREE.Group();
+  tip.position.set(0, 0.3, 0);
+  tip.rotation.z = -0.9;                                                   // the tip droops over
+  tilt.add(tip);
+  part(santaConeGeo, elfGreenMat, tip, 0, 0.07, 0, 0.04, 0.16, 0.04);
+  part(unitSphere, elfGoldMat, tip, 0, 0.16, 0, 0.035, 0.035, 0.035);     // bell
+  return g;
+}
+
 const santaRedMat = new THREE.MeshLambertMaterial({ color: 0xc4232c });
 const santaWhiteMat = new THREE.MeshLambertMaterial({ color: 0xf6f2ea });
 const santaConeGeo = new THREE.ConeGeometry(1, 1, 16);
@@ -1575,6 +1610,8 @@ const HATS = [
   { name: 'Santa hat', build: buildSantaHat, price: 15 },
   { name: 'Liberty Spikes', build: buildLibertySpikes, price: 20 },
   { name: 'Party hat', build: buildPartyHat, price: 15 },
+  { name: 'Elf hat', build: buildElfHat, price: 15 },
+  { name: 'Smiley mask', build: buildSmileyMask, showY: 1.05, price: 20, cat: 'face' },
 ];
 
 // A low-poly gorilla: head, floating torso, long arms, big fists.
@@ -2529,11 +2566,28 @@ function buildMoonItem() {
   return g;
 }
 
+// Candy cane: a striped cane held upright in your fist.
+const caneRedMat = new THREE.MeshLambertMaterial({ color: 0xe63a52 });
+const caneWhiteMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+function buildCandyCane() {
+  const g = new THREE.Group();
+  for (let i = 0; i < 6; i++) part(unitCyl, i % 2 ? caneWhiteMat : caneRedMat, g, 0, 0.02 + 0.05 * (i + 0.5), 0, 0.016, 0.052, 0.016);
+  const R = 0.045;
+  for (let i = 0; i < 3; i++) {
+    const arc = new THREE.Mesh(new THREE.TorusGeometry(R, 0.016, 8, 8, Math.PI / 3), i % 2 ? caneWhiteMat : caneRedMat);
+    arc.rotation.z = i * Math.PI / 3;
+    arc.position.set(R, 0.32, 0);
+    g.add(arc);
+  }
+  return g;
+}
+
 // Add new items to the end. `locked` says when it cannot be used yet.
 const ITEMS = [
   { name: 'No item', build: null },
   { name: 'Moon', build: buildMoonItem, locked: () => !moonUnlocked },
   { name: 'Kiwi Cannon', build: buildCannon, locked: () => !cannonUnlocked },
+  { name: 'Candy Cane', build: buildCandyCane },
 ];
 let itemIndex = 0;
 
