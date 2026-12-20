@@ -69,7 +69,7 @@ const GRAVITY = 9.8;        // m/s^2
 const MAX_SPEED = 14;       // m/s cap on launch speed
 const LAUNCH_BOOST = 1.1;   // multiplier on the speed you release with
 const BODY_RADIUS = 0.5;    // body sphere that collides with the world
-const BODY_DROP = 0.7;      // body sphere sits this far below your head
+let BODY_DROP = 0.7;       // body sphere sits this far below your head (a monster's is longer: its eyes are higher)
 const HAND_RADIUS = 0.13;   // hand collision sphere
 const SAMPLES = 6;          // frames averaged to get launch speed
 
@@ -1519,6 +1519,99 @@ function buildMask() {
   return g;
 }
 
+// Traffic cone hat.
+const coneOrangeMat = new THREE.MeshLambertMaterial({ color: 0xff6a13 });
+const coneWhiteMat = new THREE.MeshLambertMaterial({ color: 0xf4f4f0 });
+const coneBlackMat = new THREE.MeshLambertMaterial({ color: 0x222222 });
+function buildTrafficCone() {
+  const g = new THREE.Group();
+  const base = 0.15, H = 0.34, rB = 0.13, rT = 0.02;
+  const r = (t) => rB + (rT - rB) * t;
+  const seg = (t0, t1, mat, grow) => {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r(t1) + grow, r(t0) + grow, H * (t1 - t0), 18), mat);
+    m.position.set(0, base + H * (t0 + t1) / 2, 0);
+    g.add(m);
+  };
+  seg(0, 1, coneOrangeMat, 0);
+  seg(0.3, 0.45, coneWhiteMat, 0.003);
+  seg(0.58, 0.7, coneWhiteMat, 0.003);
+  part(unitBox, coneBlackMat, g, 0, base - 0.01, 0, 0.27, 0.02, 0.27);
+  return g;
+}
+
+// A small "I [heart] [kiwi]" picture, drawn onto a canvas (used by the shirt and the cap).
+function kiwiPrintCanvas(w, h, withClub) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  const u = h / 100;
+  const heart = (cx, cy, s) => {
+    g.fillStyle = '#e8382a';
+    g.beginPath();
+    g.moveTo(cx, cy + s * 0.9);
+    g.bezierCurveTo(cx - s * 1.4, cy - s * 0.1, cx - s * 0.8, cy - s * 1.1, cx, cy - s * 0.4);
+    g.bezierCurveTo(cx + s * 0.8, cy - s * 1.1, cx + s * 1.4, cy - s * 0.1, cx, cy + s * 0.9);
+    g.fill();
+  };
+  const kiwi = (cx, cy, r) => {
+    g.fillStyle = '#6b4220'; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill();
+    g.fillStyle = '#6fe03a'; g.beginPath(); g.arc(cx, cy, r * 0.82, 0, 7); g.fill();
+    g.fillStyle = '#ffffff'; g.beginPath(); g.arc(cx, cy, r * 0.2, 0, 7); g.fill();
+    g.fillStyle = '#111';
+    for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; g.beginPath(); g.arc(cx + Math.cos(a) * r * 0.55, cy + Math.sin(a) * r * 0.55, r * 0.09, 0, 7); g.fill(); }
+  };
+  g.fillStyle = '#111'; g.textBaseline = 'middle'; g.textAlign = 'center';
+  if (withClub) {                                   // cap: I [heart] on top, [kiwi] club underneath
+    g.fillRect(w * 0.22, u * 6, u * 7, u * 34);
+    heart(w * 0.52, u * 25, u * 20);
+    kiwi(w * 0.3, u * 72, u * 20);
+    g.font = 'bold ' + u * 34 + 'px sans-serif';
+    g.textAlign = 'left';
+    g.fillText('club', w * 0.46, u * 72);
+  } else {                                          // shirt: I [heart] and a kiwi below
+    g.fillRect(w * 0.26, u * 4, u * 7, u * 34);
+    heart(w * 0.58, u * 22, u * 19);
+    kiwi(w * 0.5, u * 72, u * 21);
+  }
+  return c;
+}
+function printPlane(w, h, canvas) {
+  const t = new THREE.CanvasTexture(canvas);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false }));
+}
+
+// "I heart Kiwis Club" cap: grey crown, blue bill with stripes.
+const capGreyMat = new THREE.MeshLambertMaterial({ color: 0xe3e3e3 });
+const capBlueMat = new THREE.MeshLambertMaterial({ color: 0x4fb4f5 });
+const capDomeGeo = new THREE.SphereGeometry(1, 22, 12, 0, Math.PI * 2, 0, Math.PI / 2);
+function buildKiwiCap() {
+  const g = new THREE.Group();
+  part(capDomeGeo, capGreyMat, g, 0, 0.07, -0.005, 0.175, 0.15, 0.175);
+  part(unitCyl, capBlueMat, g, 0, 0.075, -0.005, 0.176, 0.03, 0.176);       // band
+  const bill = part(unitSphere, capBlueMat, g, 0, 0.082, 0.19, 0.145, 0.012, 0.13);
+  bill.rotation.x = 0.12;
+  for (const x of [-0.04, 0.04]) part(unitBox, coneBlackMat, g, x, 0.094, 0.2, 0.01, 0.004, 0.1);
+  const pr = printPlane(0.17, 0.1, kiwiPrintCanvas(512, 300, true));
+  pr.position.set(0, 0.145, 0.153);
+  pr.rotation.x = -0.52;
+  g.add(pr);
+  return g;
+}
+
+// "I heart kiwi" T-shirt: it is built around the torso (torso units, the chest faces +z).
+const shirtWhiteMat = new THREE.MeshLambertMaterial({ color: 0xf6f6f6 });
+function buildKiwiShirt() {
+  const g = new THREE.Group();
+  part(unitSphere, shirtWhiteMat, g, 0, 0.0, -0.005, 0.318, 0.4, 0.262);                   // body
+  for (const sx of [-1, 1]) part(unitSphere, shirtWhiteMat, g, sx * 0.265, 0.2, 0, 0.14, 0.12, 0.14);  // sleeves
+  const pr = printPlane(0.3, 0.28, kiwiPrintCanvas(400, 372, false));
+  pr.position.set(0, 0.03, 0.264);
+  g.add(pr);
+  return g;
+}
+
 // Smiley mask: a round yellow face with two oval eyes and a big smile.
 const smileYellowMat = new THREE.MeshLambertMaterial({ color: 0xf3cf0a, emissive: 0x8a7400 });
 const smileDiscGeo = new THREE.CylinderGeometry(1, 1, 1, 36);
@@ -1630,6 +1723,9 @@ const HATS = [
   { name: 'Party hat', build: buildPartyHat, price: 15 },
   { name: 'Elf hat', build: buildElfHat, price: 15 },
   { name: 'Smiley mask', build: buildSmileyMask, showY: 1.05, price: 20, cat: 'face' },
+  { name: 'Traffic cone', build: buildTrafficCone, price: 15 },
+  { name: 'Kiwis Club cap', build: buildKiwiCap, price: 20 },
+  { name: 'I Love Kiwi shirt', build: buildKiwiShirt, showY: 1.0, price: 25, cat: 'shirt' },
 ];
 
 // A low-poly gorilla: head, floating torso, long arms, big fists.
@@ -1654,6 +1750,8 @@ function makeGorilla(fur = furMat, furLight = furLightMat, look = null) {
   part(unitSphere, furLight, torso, 0, -0.06, 0.1, 0.2, 0.25, 0.14); // belly
   part(unitSphere, fur, torso, 0.26, 0.2, 0, 0.12, 0.1, 0.12);      // shoulders
   part(unitSphere, fur, torso, -0.26, 0.2, 0, 0.12, 0.1, 0.12);
+  const shirtHolder = new THREE.Group();
+  torso.add(shirtHolder);
   scene.add(torso);
 
   const arms = {}, fists = {};
@@ -1738,12 +1836,15 @@ function makeGorilla(fur = furMat, furLight = furLightMat, look = null) {
     }
   }
 
-  function setHat(i, face = 0) {
+  function setHat(i, face = 0, shirt = 0) {
     while (hatHolder.children.length) hatHolder.remove(hatHolder.children[0]);
+    while (shirtHolder.children.length) shirtHolder.remove(shirtHolder.children[0]);
     for (const k of [i, face]) {
       const h = HATS[k];
       if (h && h.build) hatHolder.add(h.build(fur));
     }
+    const sh = HATS[shirt];
+    if (sh && sh.build) shirtHolder.add(sh.build(fur));
   }
 
   const itemHolder = new THREE.Group();        // rides on the right fist, scaled back to real size
@@ -2098,11 +2199,12 @@ function addCoins(n) {
 
 /* ---------- Wardrobe ---------- */
 let hatIndex = 0;
+let shirtIndex = 0;                       // the shirt, worn on the body
 let faceIndex = 0;                        // the face cosmetic (a mask) is worn together with a hat
 let drawWardSign = null;
 let wardCat = 'hat';                     // which tab the wardrobe shows: 'hat', 'face' or 'item'
 let drawWardTabs = null;
-const WARD_TABS = [{ cat: 'hat', label: 'HAT' }, { cat: 'face', label: 'FACE' }, { cat: 'item', label: 'HOLDABLE' }];
+const WARD_TABS = [{ cat: 'hat', label: 'HAT' }, { cat: 'face', label: 'FACE' }, { cat: 'shirt', label: 'SHIRT' }, { cat: 'item', label: 'HOLDABLE' }];
 const wardGroup = new THREE.Group();
 wardGroup.position.set(-5.2, 0, 1.0);
 wardGroup.rotation.y = Math.atan2(5.2, -1.0);   // faces the spawn point
@@ -2139,11 +2241,11 @@ part(unitBox, material(0x1b2230), wardGroup, 0, 1.45, -0.22, 3.8, 0.7, 0.06);   
     WARD_TABS.forEach((t, i) => {
       const on = t.cat === wardCat;
       tg.fillStyle = on ? '#2f7d5b' : '#2b3550';
-      tg.fillRect(8 + i * 252, 10, 244, 108);
+      tg.fillRect(8 + i * 192, 10, 184, 108);
       tg.fillStyle = on ? '#ffffff' : '#c9d2e3';
-      tg.font = 'bold ' + (t.label.length > 5 ? 46 : 62) + 'px sans-serif';
+      tg.font = 'bold ' + (t.label.length > 5 ? 34 : 50) + 'px sans-serif';
       tg.textAlign = 'center'; tg.textBaseline = 'middle';
-      tg.fillText(t.label, 130 + i * 252, 66, 228);
+      tg.fillText(t.label, 100 + i * 192, 66, 172);
     });
     tt.needsUpdate = true;
   };
@@ -2218,26 +2320,27 @@ function refreshWardrobe() {
 
 // Trying a hat on in the store's mirror (nothing is saved or sent to other players).
 function previewHat(i) {
-  const face = HATS[i] && HATS[i].cat === 'face';
-  const hh = face ? hatIndex : i, ff = face ? i : faceIndex;
-  player.setHat(hh, ff);
-  buddy.setHat(hh, ff);
-  storeBuddy.setHat(hh, ff);
+  const cat = (HATS[i] && HATS[i].cat) || 'hat';
+  const hh = cat === 'hat' ? i : hatIndex, ff = cat === 'face' ? i : faceIndex, ss = cat === 'shirt' ? i : shirtIndex;
+  player.setHat(hh, ff, ss);
+  buddy.setHat(hh, ff, ss);
+  storeBuddy.setHat(hh, ff, ss);
 }
 function restoreHat() {
-  player.setHat(hatIndex, faceIndex);
-  buddy.setHat(hatIndex, faceIndex);
-  storeBuddy.setHat(hatIndex, faceIndex);
+  player.setHat(hatIndex, faceIndex, shirtIndex);
+  buddy.setHat(hatIndex, faceIndex, shirtIndex);
+  storeBuddy.setHat(hatIndex, faceIndex, shirtIndex);
 }
 
-const hatEquipped = (k) => (k === 0 ? (wardCat === 'face' ? faceIndex === 0 : hatIndex === 0) : k === hatIndex || k === faceIndex);
+const hatEquipped = (k) => (k === 0 ? (wardCat === 'face' ? faceIndex === 0 : wardCat === 'shirt' ? shirtIndex === 0 : hatIndex === 0) : k === hatIndex || k === faceIndex || k === shirtIndex);
 function applyHat() {
   restoreHat();
   hatPads.forEach((p, k) => p.material.color.setHex(hatEquipped(k) ? padOn : padOff));
-  hatPills.forEach((b, k) => b.setAttribute('aria-pressed', String(k === 0 ? hatIndex === 0 && faceIndex === 0 : k === hatIndex || k === faceIndex)));
+  hatPills.forEach((b, k) => b.setAttribute('aria-pressed', String(k === 0 ? hatIndex === 0 && faceIndex === 0 && shirtIndex === 0 : k === hatIndex || k === faceIndex || k === shirtIndex)));
   try {
     localStorage.setItem('swing-park-hat', String(hatIndex));
     localStorage.setItem('swing-park-face', String(faceIndex));
+    localStorage.setItem('swing-park-shirt', String(shirtIndex));
   } catch (e) { /* remembering is optional */ }
 }
 
@@ -2245,10 +2348,12 @@ function applyHat() {
 function selectHat(i, clear) {
   if (!HATS[i] || !ownedHats.has(i)) i = 0;
   if (i === 0) {
-    const which = clear || (wardCat === 'face' ? 'face' : 'hat');
+    const which = clear || (wardCat === 'face' ? 'face' : wardCat === 'shirt' ? 'shirt' : 'hat');
     if (which === 'both' || which === 'hat') hatIndex = 0;
     if (which === 'both' || which === 'face') faceIndex = 0;
+    if (which === 'both' || which === 'shirt') shirtIndex = 0;
   } else if (HATS[i].cat === 'face') faceIndex = i;
+  else if (HATS[i].cat === 'shirt') shirtIndex = i;
   else hatIndex = i;
   applyHat();
 }
@@ -2267,7 +2372,7 @@ function pokeWardrobe(h) {
   wtV.copy(h.world);
   wardGroup.worldToLocal(wtV);
   let tab = -1;
-  if (wtV.z > -0.12 && wtV.z < 0.4 && wtV.y > 1.9 && wtV.y < 2.4 && Math.abs(wtV.x) < 1.5) tab = Math.min(2, Math.floor((wtV.x + 1.5) / 1.0));
+  if (wtV.z > -0.12 && wtV.z < 0.4 && wtV.y > 1.9 && wtV.y < 2.4 && Math.abs(wtV.x) < 1.5) tab = Math.min(3, Math.floor((wtV.x + 1.5) / 0.75));
   if (tab !== h.nearTab) {
     h.nearTab = tab;
     if (tab >= 0 && WARD_TABS[tab].cat !== wardCat) { setWardCat(WARD_TABS[tab].cat); pulse(h); }
@@ -2301,6 +2406,8 @@ refreshWardrobe();
 try {
   const f = parseInt(localStorage.getItem('swing-park-face'), 10);
   if (f > 0 && f < HATS.length && HATS[f].cat === 'face' && ownedHats.has(f)) faceIndex = f;
+  const sh = parseInt(localStorage.getItem('swing-park-shirt'), 10);
+  if (sh > 0 && sh < HATS.length && HATS[sh].cat === 'shirt' && ownedHats.has(sh)) shirtIndex = sh;
 } catch (e) { /* none */ }
 selectHat(savedHat);
 
@@ -3609,10 +3716,11 @@ function setRemoteItem(r, idx) {
   r.gorilla.setItem(idx);
 }
 
-function setRemoteHat(r, idx, face = 0) {
+function setRemoteHat(r, idx, face = 0, shirt = 0) {
   r.hat = idx;
   r.face = face;
-  r.gorilla.setHat(idx, face);
+  r.shirt = shirt;
+  r.gorilla.setHat(idx, face, shirt);
 }
 
 function addRemote(id) {
@@ -3620,7 +3728,7 @@ function addRemote(id) {
   const fur = new THREE.MeshLambertMaterial({ color: 0x3d4350 });
   const furLight = new THREE.MeshLambertMaterial({ color: 0x5b6577 });
   const r = {
-    id, fur, furLight, color: -1, hat: -1, face: -1, item: -1, aim: new THREE.Vector3(0, 0, -1), area: 'lobby', seen: performance.now(), first: true,
+    id, fur, furLight, color: -1, hat: -1, face: -1, shirt: -1, item: -1, aim: new THREE.Vector3(0, 0, -1), area: 'lobby', seen: performance.now(), first: true,
     gorilla: makeGorilla(fur, furLight),
     tag: makeNameTag(info.name),
     head: new THREE.Vector3(), fwd: new THREE.Vector3(0, 0, 1),
@@ -3630,7 +3738,7 @@ function addRemote(id) {
     tHands: { left: new THREE.Vector3(), right: new THREE.Vector3() },
   };
   setRemoteColor(r, info.color);
-  setRemoteHat(r, info.hat | 0, info.face | 0);
+  setRemoteHat(r, info.hat | 0, info.face | 0, info.shirt | 0);
   setRemoteItem(r, info.item | 0);
   remotes.set(id, r);
   return r;
@@ -3675,10 +3783,10 @@ const netSend = (o) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o
 
 const monFur = new THREE.MeshLambertMaterial({ color: 0x050506 });
 const monEye = new THREE.MeshBasicMaterial({ color: 0xff2a1a });
-const MON_S = 2.4, MON_LIFT = 1.1;
+const MON_S = 2.4, MON_LIFT = 1.2;      // your real view is raised by MON_LIFT, so you look out of the monster's eyes
 function makeMonster() {
-  const g = makeGorilla(monFur, monFur, { skin: monFur, eye: monEye, legs: true });
-  g.setScale(MON_S, MON_LIFT);
+  const g = makeGorilla(monFur, monFur, { skin: monFur, eye: monEye });
+  g.setScale(MON_S, 0);
   return g;
 }
 const playerMon = makeMonster();
@@ -3758,8 +3866,14 @@ function setFly(on) {
 
 const grabbed = [0, 0];                         // the player each of your fists is holding
 function setMonster(on) {
+  const was = monsterOn;
   monsterOn = on && isStaff();
   reachNow = monsterOn ? REACH * 1.6 : REACH;
+  if (monsterOn !== was) {                        // lift your eyes up to the monster's head (or back down)
+    const d = monsterOn ? MON_LIFT : -MON_LIFT;
+    rig.position.y += d;
+    BODY_DROP = monsterOn ? 0.7 + MON_LIFT : 0.7;
+  }
   if (!monsterOn) releaseAllGrabs();
   mmDirty = true;
   showMessage(monsterOn ? 'MONSTER' : 'NORMAL AGAIN', monsterOn ? 'Squeeze the grip to pick up a player' : '');
@@ -3943,7 +4057,7 @@ function mirrorRemotes(dt) {
       r.mir.setItemSide('left');
       r.mirHat = -1; r.mirItem = -1;
     }
-    if (r.mirHat !== r.hat || r.mirFace !== r.face) { r.mir.setHat(r.hat, r.face); r.mirHat = r.hat; r.mirFace = r.face; }
+    if (r.mirHat !== r.hat || r.mirFace !== r.face || r.mirShirt !== r.shirt) { r.mir.setHat(r.hat, r.face, r.shirt); r.mirHat = r.hat; r.mirFace = r.face; r.mirShirt = r.shirt; }
     if (r.mirItem !== r.item) { r.mir.setItem(r.item); r.mirItem = r.item; }
     const P = m.perp, L = m.lat;
     // Reflect a point: the distance behind the glass equals the distance in front of it.
@@ -4183,7 +4297,7 @@ function onNetMessage(m) {
     spawnOffset = ((myId % 5) - 2) * 0.9;
     roster.clear();
     setScores(m.scores);
-    for (const p of m.players || []) roster.set(p.id, { name: p.name, color: p.color, hat: p.hat | 0, face: p.face | 0, item: p.item | 0 });
+    for (const p of m.players || []) roster.set(p.id, { name: p.name, color: p.color, hat: p.hat | 0, face: p.face | 0, shirt: p.shirt | 0, item: p.item | 0 });
     voiceIds.clear();
     for (const p of m.players || []) if (p.voice) voiceIds.add(p.id);
     if (voiceOn) { announceVoice(); for (const id of voiceIds) ensurePeer(id); }
@@ -4195,7 +4309,7 @@ function onNetMessage(m) {
       showMessage('JOINED ' + m.room.toUpperCase(), (1 + roster.size) + ' online');
     }
   } else if (m.t === 'join') {
-    roster.set(m.id, { name: m.name, color: m.color, hat: m.hat | 0, face: m.face | 0, item: m.item | 0 });
+    roster.set(m.id, { name: m.name, color: m.color, hat: m.hat | 0, face: m.face | 0, shirt: m.shirt | 0, item: m.item | 0 });
     showRoster();
   } else if (m.t === 'name') {
     const info = roster.get(m.id);
@@ -4244,7 +4358,7 @@ function onNetMessage(m) {
     r.seen = performance.now();
     r.area = m.a;
     if (r.color !== m.c) setRemoteColor(r, m.c);
-    if (r.hat !== (m.hat | 0) || r.face !== (m.fc | 0)) setRemoteHat(r, m.hat | 0, m.fc | 0);
+    if (r.hat !== (m.hat | 0) || r.face !== (m.fc | 0) || r.shirt !== (m.sh | 0)) setRemoteHat(r, m.hat | 0, m.fc | 0, m.sh | 0);
     if (r.item !== (m.item | 0)) setRemoteItem(r, m.item | 0);
     r.tHead.fromArray(m.h);
     r.tFwd.fromArray(m.f);
@@ -4279,7 +4393,7 @@ function connect() {
   }
   ws = sock;
   sock.onopen = () => {
-    sock.send(JSON.stringify({ t: 'join', name: nameEl.value, room: roomEl.value, color: colorIndex, hat: hatIndex, face: faceIndex, item: itemIndex }));
+    sock.send(JSON.stringify({ t: 'join', name: nameEl.value, room: roomEl.value, color: colorIndex, hat: hatIndex, face: faceIndex, shirt: shirtIndex, item: itemIndex }));
   };
   sock.onmessage = (e) => {
     let m = null;
@@ -4546,7 +4660,7 @@ function netTick(dt, presenting) {
     if (sendClock >= SEND_INTERVAL) {
       sendClock = 0;
       ws.send(JSON.stringify({
-        t: 'p', a: current.id, c: colorIndex, hat: hatIndex, fc: faceIndex, item: itemIndex,
+        t: 'p', a: current.id, c: colorIndex, hat: hatIndex, fc: faceIndex, sh: shirtIndex, item: itemIndex,
         h: toArr(headPos), f: toArr(fwd), l: toArr(pHand.left), r: toArr(pHand.right),
         tl: pTouch.left, tr: pTouch.right, ar: toArr(myAim), tt: myTitle(), mn: monsterOn ? 1 : 0,
       }));
@@ -4575,7 +4689,7 @@ function netTick(dt, presenting) {
       r.gorilla.setAim(r.aim);
       r.gorilla.update(r.head, q, r.hands, r.touch, dt);
     }
-    const extra = mon ? MON_LIFT + 0.14 * MON_S : 0;
+    const extra = mon ? 0.5 : 0;
     r.tag.position.set(r.head.x, r.head.y + 0.52 + extra, r.head.z);
     updateTitle(r, extra);
   }
