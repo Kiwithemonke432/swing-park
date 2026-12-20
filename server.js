@@ -271,6 +271,19 @@ wss.on('connection', (ws) => {
       return;
     }
 
+    if (msg.t === 'slam') {                    // the Kiwi Hammer: knocks another player back
+      if (me.item !== 4 || me.area === 'duel') return;
+      if (now - (me.lastSlam || 0) < 450) return;
+      const victim = room.get(msg.v);
+      if (!victim || victim === me || victim.area !== me.area) return;
+      const dx = Number(msg.dx), dz = Number(msg.dz);
+      if (!Number.isFinite(dx) || !Number.isFinite(dz)) return;
+      const len = Math.hypot(dx, dz) || 1;
+      me.lastSlam = now;
+      send(victim.ws, { t: 'slam', by: me.id, k: [dx / len * 24, 5, dz / len * 24] });
+      return;
+    }
+
     if (msg.t === 'rename') {
       if (now - (me.lastRename || 0) < 1500) return;
       me.lastRename = now;
