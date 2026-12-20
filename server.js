@@ -13,12 +13,33 @@ const MAX_MESSAGES_PER_SECOND = 100;
 const MAX_SIGNAL_BYTES = 8192;      // voice set-up messages are bigger than the rest
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
+// ---------- App icons (see icons-data.js) ----------
+let ICONS = {};
+try { ICONS = require('./icons-data.js'); } catch (e) { console.log('No icons-data.js found; the app icons will not be served.'); }
+
 // ---------- Web page ----------
 const server = http.createServer((req, res) => {
   const url = (req.url || '/').split('?')[0];
   if (url === '/health') {
     res.writeHead(200, { 'Content-Type': 'text/plain' });
     res.end('ok');
+    return;
+  }
+  if (url === '/manifest.webmanifest') {
+    fs.readFile(path.join(PUBLIC_DIR, 'manifest.webmanifest'), (err, data) => {
+      if (err) {
+        res.writeHead(404, { 'Content-Type': 'text/plain' });
+        res.end('Not found');
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'no-cache' });
+      res.end(data);
+    });
+    return;
+  }
+  if (url.startsWith('/icons/') && Object.prototype.hasOwnProperty.call(ICONS, url.slice(7))) {
+    res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' });
+    res.end(ICONS[url.slice(7)]);
     return;
   }
   if (url === '/' || url === '/index.html') {
