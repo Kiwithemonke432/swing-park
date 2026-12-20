@@ -2707,13 +2707,100 @@ function buildCandyCane() {
   return g;
 }
 
+// The Kiwi Hammer: a huge red hammer with horns, a KIWI plate and a red aura.
+let hammerUnlocked = false;
+try { hammerUnlocked = localStorage.getItem('swing-park-hammer') === '1'; } catch (e) { /* not saved */ }
+function hammerFaceCanvas() {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#6e1f18'; g.fillRect(0, 0, 512, 256);
+  g.strokeStyle = '#e2512b'; g.lineWidth = 12; g.lineJoin = 'round';
+  g.strokeRect(46, 40, 420, 176);
+  for (const [x0, y0, x1, y1] of [[46, 40, 8, 8], [466, 40, 504, 8], [46, 216, 8, 248], [466, 216, 504, 248]]) {
+    g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+  }
+  g.fillStyle = '#f08030'; g.font = 'bold 120px sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('KIWI', 256, 134, 380);
+  return c;
+}
+const hamHeadMat = new THREE.MeshLambertMaterial({ color: 0x6e1f18, emissive: 0x2a0806 });
+const hamHornMat = new THREE.MeshLambertMaterial({ color: 0xa8261d, emissive: 0x3a0a06 });
+const hamHandleMat = new THREE.MeshLambertMaterial({ color: 0x3a1812 });
+const hamGripMat = new THREE.MeshLambertMaterial({ color: 0x404040 });
+const hamBrownMat = new THREE.MeshLambertMaterial({ color: 0x6b4220 });
+const hamGreenMat = new THREE.MeshLambertMaterial({ color: 0x6fe03a, emissive: 0x143808 });
+const hamWhiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+const hamBlackMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+let hammerFaceTex = null;
+function buildHammer() {
+  const g = new THREE.Group();
+  part(unitBox, hamGripMat, g, 0, 0.0, 0, 0.07, 0.2, 0.05);                      // grey grip
+  const kiwi = part(unitCyl, hamBrownMat, g, 0, 0.12, 0, 0.055, 0.03, 0.055);    // the kiwi slice at the end of the handle
+  kiwi.rotation.x = Math.PI / 2;
+  const kg = part(unitCyl, hamGreenMat, g, 0, 0.12, 0.016, 0.045, 0.02, 0.045);
+  kg.rotation.x = Math.PI / 2;
+  part(unitSphere, hamWhiteMat, g, 0, 0.12, 0.028, 0.01, 0.01, 0.006);
+  for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; part(unitSphere, hamBlackMat, g, Math.cos(a) * 0.025, 0.12 + Math.sin(a) * 0.025, 0.027, 0.006, 0.004, 0.004); }
+  part(unitBox, hamHandleMat, g, 0, 0.27, 0, 0.045, 0.3, 0.045);                  // shaft
+  // the head
+  const hy = 0.5;
+  part(unitBox, hamHeadMat, g, 0, hy, 0, 0.4, 0.19, 0.19);
+  if (!hammerFaceTex) { hammerFaceTex = new THREE.CanvasTexture(hammerFaceCanvas()); hammerFaceTex.colorSpace = THREE.SRGBColorSpace; hammerFaceTex.anisotropy = 4; }
+  const faceMat = new THREE.MeshBasicMaterial({ map: hammerFaceTex });
+  for (const side of [1, -1]) {
+    const f = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.19), faceMat);
+    f.position.set(0, hy, side * 0.0955);
+    if (side < 0) f.rotation.y = Math.PI;
+    g.add(f);
+  }
+  // two red horns, curving outward
+  for (const sx of [-1, 1]) {
+    const lower = new THREE.Group();
+    lower.position.set(sx * 0.14, hy + 0.095, 0);
+    lower.rotation.z = -sx * 0.25;
+    g.add(lower);
+    part(santaConeGeo, hamHornMat, lower, 0, 0.06, 0, 0.055, 0.12, 0.055);
+    const upper = new THREE.Group();
+    upper.position.set(0, 0.11, 0);
+    upper.rotation.z = -sx * 0.4;
+    lower.add(upper);
+    part(santaConeGeo, hamHornMat, upper, 0, 0.05, 0, 0.032, 0.1, 0.032);
+  }
+  // the red aura: glowing shells and a few orbiting embers
+  const glow = (r, a) => new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: a, blending: THREE.AdditiveBlending, depthWrite: false });
+  const shellA = part(unitSphere, glow(0, 0.2), g, 0, hy, 0, 0.3, 0.2, 0.2);
+  const shellB = part(unitSphere, glow(0, 0.1), g, 0, hy, 0, 0.42, 0.3, 0.3);
+  const shaft = part(unitCyl, glow(0, 0.12), g, 0, 0.27, 0, 0.09, 0.34, 0.09);
+  const embers = [];
+  for (let k = 0; k < 9; k++) {
+    const e = part(unitSphere, new THREE.MeshBasicMaterial({ color: 0xff6a3a, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }), g, 0, hy, 0, 0.012, 0.012, 0.012);
+    embers.push(e);
+  }
+  shellA.onBeforeRender = () => {
+    const t = performance.now() / 1000;
+    const p = 1 + Math.sin(t * 5) * 0.06;
+    shellA.scale.set(0.3 * p, 0.2 * p, 0.2 * p);
+    shellB.scale.set(0.42 * (2 - p), 0.3 * (2 - p), 0.3 * (2 - p));
+    embers.forEach((e, k) => {
+      const a = t * (1.4 + (k % 3) * 0.4) + k * 0.7, r = 0.2 + (k % 4) * 0.04, rise = ((t * 0.25 + k * 0.13) % 1);
+      e.position.set(Math.cos(a) * r, hy - 0.1 + rise * 0.4, Math.sin(a) * r * 0.7);
+      e.material.opacity = 0.9 * (1 - rise);
+    });
+  };
+  return g;
+}
+
 // Add new items to the end. `locked` says when it cannot be used yet.
 const ITEMS = [
   { name: 'No item', build: null },
   { name: 'Moon', build: buildMoonItem, locked: () => !moonUnlocked },
   { name: 'Kiwi Cannon', build: buildCannon, locked: () => !cannonUnlocked },
   { name: 'Candy Cane', build: buildCandyCane },
+  { name: 'Kiwi Hammer', build: buildHammer, locked: () => !hammerUnlocked, showScale: 0.9 },
 ];
+const HAMMER = 4;
 let itemIndex = 0;
 
 const itemX = ITEMS.map((it, k) => (k - (ITEMS.length - 1) / 2) * 0.52);
@@ -2733,7 +2820,7 @@ ITEMS.forEach((it, k) => {
   itemPads.push(pad);
   if (it.build) {
     const m = it.build();
-    m.scale.setScalar(1.8);
+    m.scale.setScalar(it.showScale || 1.8);
     m.position.set(itemX[k], 0.82, 0.05);
     m.rotation.y = Math.PI;                       // face the player
     wardGroup.add(m);
@@ -4077,6 +4164,70 @@ function mirrorRemotes(dt) {
   }
 }
 
+/* ---------- The hidden Kiwi Hammer ---------- */
+const hammerPickup = new THREE.Group();
+{
+  const prev = build;
+  build = lobby;
+  addBox(18.3, 6.1, -18.3, 2.6, 0.3, 2.6, 0x7a2a22);          // a ledge high in the back-right corner
+  addBox(18.3, 6.28, -18.3, 2.7, 0.06, 2.7, 0xb8392c);
+  build = prev;
+  const spin = new THREE.Group();
+  const hm = buildHammer();
+  hm.scale.setScalar(1.7);
+  spin.add(hm);
+  spin.position.set(0, 0.2, 0);
+  hammerPickup.add(spin);
+  hammerPickup.userData.spin = spin;
+  hammerPickup.position.set(18.3, 6.35, -18.3);
+  lobby.group.add(hammerPickup);
+}
+const hammerPoint = new THREE.Vector3(18.3, 7.0, -18.3);
+function unlockHammer() {
+  if (hammerUnlocked) return;
+  hammerUnlocked = true;
+  try { localStorage.setItem('swing-park-hammer', '1'); } catch (e) { /* optional */ }
+  hammerPickup.visible = false;
+  refreshItems();
+  selectItem(HAMMER);
+  showMessage('YOU FOUND THE KIWI HAMMER!', 'Swing it at players to smash them away');
+  burst(hammerPoint);
+  pulse(hands[0]);
+  pulse(hands[1]);
+}
+if (hammerUnlocked) hammerPickup.visible = false;
+
+// Swinging the hammer into another player knocks them back. Only works with the hammer in your hand.
+const hmV = new THREE.Vector3(), hmTop = new THREE.Vector3(), hmBody = new THREE.Vector3();
+let hmCool = 0;
+function hammerTick(dt) {
+  if (current === lobby && hammerPickup.visible) {
+    hammerPickup.userData.spin.rotation.y += dt * 1.4;
+    let near = headWorld.distanceTo(hammerPoint) < 1.1;
+    for (const h of hands) if (h.active && h.world.distanceTo(hammerPoint) < 0.8) near = true;
+    if (near) unlockHammer();
+  }
+  hmCool -= dt;
+  const h = hands.find((x) => x.side === 'right' && x.active);
+  if (!h) return;
+  if (!h.hmPrev) h.hmPrev = new THREE.Vector3().copy(h.world);
+  hmV.copy(h.world).sub(h.hmPrev).divideScalar(Math.max(dt, 0.001));
+  h.hmPrev.copy(h.world);
+  if (itemIndex !== HAMMER || !hammerUnlocked || current === duel || hmCool > 0 || hmV.length() < 5) return;
+  hmTop.copy(h.world); hmTop.y += 0.5;
+  for (const r of remotes.values()) {
+    if (r.area !== current.id) continue;
+    hmBody.copy(r.head); hmBody.y -= 0.3;
+    if (hmBody.distanceTo(h.world) < 1.1 || hmBody.distanceTo(hmTop) < 1.1) {
+      hmCool = 0.5;
+      netSend({ t: 'slam', v: r.id, dx: r.head.x - headWorld.x, dz: r.head.z - headWorld.z });
+      burst(hmBody);
+      pulse(h);
+      break;
+    }
+  }
+}
+
 /* ---------- Duel: matches, health and punches ---------- */
 const DUEL_MAX_HP = 10;
 const duelNow = { st: 'wait', a: 0, b: 0, ha: DUEL_MAX_HP, hb: DUEL_MAX_HP, w: 0, q: 0 };
@@ -4338,6 +4489,14 @@ function onNetMessage(m) {
     onDuelMessage(m);
   } else if (m.t === 'grab') {
     onGrabMessage(m);
+  } else if (m.t === 'slam') {
+    if (current !== duel && Array.isArray(m.k)) {
+      knock.set(m.k[0], m.k[1], m.k[2]);
+      heldBy = 0;
+      showMessage('SMASHED!', 'Hit by the Kiwi Hammer');
+      pulse(hands[0]);
+      pulse(hands[1]);
+    }
   } else if (m.t === 'shot') {
     const r = remotes.get(m.id);
     if (r && m.a === current.id && Array.isArray(m.o) && Array.isArray(m.d)) {
@@ -4759,6 +4918,7 @@ renderer.setAnimationLoop(() => {
   duelTick(dt, presenting);
   rcTick(dt);
   staffTick(dt, presenting);
+  hammerTick(dt);
   updateVoice(dt);
   renderer.render(scene, camera);
 });
