@@ -4167,11 +4167,6 @@ function mirrorRemotes(dt) {
 /* ---------- The hidden Kiwi Hammer ---------- */
 const hammerPickup = new THREE.Group();
 {
-  const prev = build;
-  build = lobby;
-  addBox(18.3, 6.1, -18.3, 2.6, 0.3, 2.6, 0x7a2a22);          // a ledge high in the back-right corner
-  addBox(18.3, 6.28, -18.3, 2.7, 0.06, 2.7, 0xb8392c);
-  build = prev;
   const spin = new THREE.Group();
   const hm = buildHammer();
   hm.scale.setScalar(1.7);
@@ -4180,7 +4175,7 @@ const hammerPickup = new THREE.Group();
   hammerPickup.add(spin);
   hammerPickup.userData.spin = spin;
   hammerPickup.position.set(18.3, 6.35, -18.3);
-  lobby.group.add(hammerPickup);
+  hammerPickup.visible = false;                 // no longer findable; people who already unlocked it keep it
 }
 const hammerPoint = new THREE.Vector3(18.3, 7.0, -18.3);
 function unlockHammer() {
@@ -4195,7 +4190,6 @@ function unlockHammer() {
   pulse(hands[0]);
   pulse(hands[1]);
 }
-if (hammerUnlocked) hammerPickup.visible = false;
 
 // Swinging the hammer into another player knocks them back. Only works with the hammer in your hand.
 const hmV = new THREE.Vector3(), hmTop = new THREE.Vector3(), hmBody = new THREE.Vector3();
