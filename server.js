@@ -218,16 +218,17 @@ wss.on('connection', (ws) => {
       const color = Number.isInteger(msg.color) && msg.color >= 0 && msg.color < 64 ? msg.color : 0;
       const hat = Number.isInteger(msg.hat) && msg.hat >= 0 && msg.hat < 16 ? msg.hat : 0;
       const face = Number.isInteger(msg.face) && msg.face >= 0 && msg.face < 16 ? msg.face : 0;
+      const shirt = Number.isInteger(msg.shirt) && msg.shirt >= 0 && msg.shirt < 16 ? msg.shirt : 0;
       const item = Number.isInteger(msg.item) && msg.item >= 0 && msg.item < 16 ? msg.item : 0;
-      me = { id: nextId++, name: cleanText(msg.name, 12, 'Gorilla'), color, hat, face, item, ws, area: 'lobby', lastP: now, pos: null, mon: 0 };
+      me = { id: nextId++, name: cleanText(msg.name, 12, 'Gorilla'), color, hat, face, shirt, item, ws, area: 'lobby', lastP: now, pos: null, mon: 0 };
       room = r;
       roomCode = code;
       send(ws, {
         t: 'hello', id: me.id, room: code, scores,
-        players: [...r.values()].map((c) => ({ id: c.id, name: c.name, color: c.color, hat: c.hat, face: c.face, item: c.item, voice: !!c.voice })),
+        players: [...r.values()].map((c) => ({ id: c.id, name: c.name, color: c.color, hat: c.hat, face: c.face, shirt: c.shirt, item: c.item, voice: !!c.voice })),
       });
       r.set(me.id, me);
-      broadcast(r, { t: 'join', id: me.id, name: me.name, color: me.color, hat: me.hat, face: me.face, item: me.item }, me.id);
+      broadcast(r, { t: 'join', id: me.id, name: me.name, color: me.color, hat: me.hat, face: me.face, shirt: me.shirt, item: me.item }, me.id);
       return;
     }
 
@@ -242,6 +243,8 @@ wss.on('connection', (ws) => {
       me.hat = hat;
       const fc = Number.isInteger(msg.fc) && msg.fc >= 0 && msg.fc < 16 ? msg.fc : me.face;
       me.face = fc;
+      const sh = Number.isInteger(msg.sh) && msg.sh >= 0 && msg.sh < 16 ? msg.sh : me.shirt;
+      me.shirt = sh;
       const item = Number.isInteger(msg.item) && msg.item >= 0 && msg.item < 16 ? msg.item : me.item;
       me.item = item;
       const ar = msg.ar ? vec3(msg.ar) : null;
@@ -253,7 +256,7 @@ wss.on('connection', (ws) => {
       const mn = msg.mn ? 1 : 0;
       me.mon = mn;
       if (wasArea !== msg.a && (wasArea === 'duel' || msg.a === 'duel')) duelChanged(room, me.id);
-      broadcast(room, { t: 'p', id: me.id, a: msg.a, c: color, hat, fc, item, h, f, l, r, ar: ar || undefined, tl: !!msg.tl, tr: !!msg.tr, tt, mn }, me.id);
+      broadcast(room, { t: 'p', id: me.id, a: msg.a, c: color, hat, fc, sh, item, h, f, l, r, ar: ar || undefined, tl: !!msg.tl, tr: !!msg.tr, tt, mn }, me.id);
       return;
     }
 
