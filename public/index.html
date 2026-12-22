@@ -4,13 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kiwi's Club</title>
-
 <link rel="manifest" href="/manifest.webmanifest">
-
 <meta name="theme-color" content="#469a2a">
-
-<link rel="icon" type="image/png" href="/icons/icon-192.png">
-
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #12151c; color: #eef1f6; font-family: system-ui, -apple-system, Segoe UI, sans-serif; }
@@ -137,7 +133,7 @@ const MODES = [
   { name: 'SWING PARK', sub: 'Free play', color: 0x5fb49c, area: 'park' },
   { name: 'ONLY UP', sub: 'Reach the top', color: 0xb07cc6, area: 'onlyup' },
   { name: 'ZERO G', sub: 'Float to the moon', color: 0x59d7ff, area: 'zerog' },
-  { name: 'PVP', sub: 'Fight a friend', color: 0xe05a5a, area: 'duel' },
+  { name: 'PVP', sub: 'Fight a friend', color: 0xe05a5a, area: 'pvp' },
   { name: 'TAG', sub: 'Coming soon', color: 0xe8785a, area: null },
   { name: 'RACE', sub: 'Coming soon', color: 0xf2c14e, area: null },
 ];
@@ -3040,14 +3036,17 @@ const shotGeo = new THREE.SphereGeometry(1, 10, 8);
 const shotMat = new THREE.MeshLambertMaterial({ color: 0x8a6a3c, emissive: 0x2a2010 });
 const splatGeo = new THREE.BoxGeometry(0.035, 0.035, 0.035);
 const splatMat = new THREE.MeshBasicMaterial({ color: 0x7cc43f });
+const snowShotMat = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x303a48 });
+const snowSplatMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
 
-function spawnShot(o, d) {
+// snowy = a snowball from the Snowball Fight; mine = I threw it (so it can hurt the other fighter)
+function spawnShot(o, d, snowy = false, mine = false) {
   if (shots.length >= 60) { const old = shots.shift(); scene.remove(old.mesh); }
-  const m = new THREE.Mesh(shotGeo, shotMat);
-  m.scale.set(0.06, 0.05, 0.05);
+  const m = new THREE.Mesh(shotGeo, snowy ? snowShotMat : shotMat);
+  if (snowy) m.scale.set(0.1, 0.1, 0.1); else m.scale.set(0.06, 0.05, 0.05);
   m.position.copy(o);
   scene.add(m);
-  shots.push({ mesh: m, vel: d.clone().multiplyScalar(14), life: 4 });
+  shots.push({ mesh: m, vel: d.clone().multiplyScalar(snowy ? 18 : 14), life: snowy ? 3.5 : 4, snowy, mine });
 }
 
 function clearShots() {
@@ -3055,9 +3054,9 @@ function clearShots() {
   shots.length = 0;
 }
 
-function splat(p) {
+function splat(p, snowy = false) {
   for (let i = 0; i < 8; i++) {
-    const m = new THREE.Mesh(splatGeo, splatMat);
+    const m = new THREE.Mesh(splatGeo, snowy ? snowSplatMat : splatMat);
     m.position.copy(p);
     scene.add(m);
     bursts.push({ mesh: m, vel: new THREE.Vector3((Math.random() - 0.5) * 2.5, Math.random() * 2, (Math.random() - 0.5) * 2.5), life: 0.6 });
@@ -3068,14 +3067,15 @@ function updateShots(dt) {
   for (let i = shots.length - 1; i >= 0; i--) {
     const s = shots[i];
     s.life -= dt;
-    if (!current.zeroG) s.vel.y -= 6 * dt;
+    if (!current.zeroG) s.vel.y -= (s.snowy ? 3.5 : 6) * dt;      // snowballs fly a bit flatter
     s.mesh.position.addScaledVector(s.vel, dt);
     let dead = s.life <= 0;
     if (!dead) {
       for (const b of boxes) {
-        if (sphereBox(s.mesh.position, 0.06, b, hit)) { splat(s.mesh.position); dead = true; break; }
+        if (sphereBox(s.mesh.position, 0.06, b, hit)) { splat(s.mesh.position, s.snowy); dead = true; break; }
       }
     }
+    if (!dead && s.snowy && s.mine && snowballHit(s.mesh.position)) { splat(s.mesh.position, true); dead = true; }
     if (dead) { scene.remove(s.mesh); shots.splice(i, 1); }
   }
 }
@@ -3088,6 +3088,66 @@ function fireCannon(h) {
   pulse(h);
   if (ws && ws.readyState === 1 && myId) {
     ws.send(JSON.stringify({ t: 'shot', a: current.id, o: toArr(shotO), d: toArr(shotD) }));
+  }
+}
+
+function throwSnowball(h) {
+  shotD.copy(h.aim).normalize();
+  shotO.copy(h.world).addScaledVector(shotD, 0.4);
+  spawnShot(shotO, shotD, true, true);
+  pulse(h);
+  if (ws && ws.readyState === 1 && myId) {
+    ws.send(JSON.stringify({ t: 'shot', a: current.id, o: toArr(shotO), d: toArr(shotD) }));
+  }
+}
+
+// Did my snowball touch the other fighter? (the server takes one hp off for each hit)
+const sbHead = new THREE.Vector3(), sbBody = new THREE.Vector3();
+function snowballHit(p) {
+  if (current !== snowArena) return false;
+  const S = duelStates.snow;
+  if (S.st !== 'fight' || !myId || (S.a !== myId && S.b !== myId)) return false;
+  const opp = remotes.get(S.a === myId ? S.b : S.a);
+  if (!opp || opp.area !== 'snow' || !opp.head) return false;
+  sbHead.copy(opp.head); sbBody.copy(opp.head); sbBody.y -= 0.45;
+  if (p.distanceTo(sbHead) < 0.4 || p.distanceTo(sbBody) < 0.5) {
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'hit', v: opp.id }));
+    return true;
+  }
+  return false;
+}
+
+// Snowball Fight: your hands start empty. Pull a trigger with your hand near the ground to scoop up a
+// snowball, then pull it again to throw it. Each hand can hold one.
+const heldBallMat = snowShotMat;
+function snowHandsTick() {
+  for (const h of hands) {
+    if (current !== snowArena || !h.active) {
+      h.hasBall = false;
+      if (h.ballMesh) h.ballMesh.visible = false;
+      h.sbPrev = false;
+      continue;
+    }
+    const trig = h.gamepad && h.gamepad.buttons && h.gamepad.buttons[0];
+    const down = !!(trig && trig.pressed);
+    const edge = down && !h.sbPrev;
+    h.sbPrev = down;
+    if (edge) {
+      if (h.hasBall) {
+        h.hasBall = false;
+        throwSnowball(h);
+      } else if (h.world.y < 0.45 && Math.abs(h.world.x) < 23 && Math.abs(h.world.z) < 16) {
+        h.hasBall = true;
+        pulse(h);
+      }
+    }
+    if (!h.ballMesh) {
+      h.ballMesh = new THREE.Mesh(shotGeo, heldBallMat);
+      h.ballMesh.scale.set(0.1, 0.1, 0.1);
+      scene.add(h.ballMesh);
+    }
+    h.ballMesh.visible = h.hasBall;
+    if (h.hasBall) h.ballMesh.position.set(h.world.x, h.world.y + 0.1, h.world.z);
   }
 }
 
@@ -3382,6 +3442,142 @@ build = duel;
   addPortal(29, 0, -Math.PI / 2, 'LOBBY', 'Leave the arena', 0x5fb49c, 'lobby');
 }
 
+const isPvp = () => current === duel || current === snowArena;
+
+/* ---------- PVP hub: choose normal PVP or the Snowball Fight ---------- */
+const pvpHub = makeArea('pvp', new THREE.Vector3(0, 0, 3), 0x2f3550);
+build = pvpHub;
+{
+  const grp = pvpHub.group;
+  const lam = (hex) => new THREE.MeshLambertMaterial({ color: hex });
+  const put = (mesh, x, y, z) => { mesh.position.set(x, y, z); grp.add(mesh); return mesh; };
+  const solid = (x0, y0, z0, x1, y1, z1) => pvpHub.boxes.push({ min: new THREE.Vector3(x0, y0, z0), max: new THREE.Vector3(x1, y1, z1) });
+  put(new THREE.Mesh(new THREE.BoxGeometry(26, 0.5, 22), lam(0x3a4058)), 0, -0.25, 0);
+  solid(-13, -3, -11, 13, 0, 11);
+  // a red half and an icy half on the floor, to match the two games
+  put(new THREE.Mesh(new THREE.BoxGeometry(12, 0.02, 4), lam(0xb94a4a)), -5, 0.01, -8);
+  put(new THREE.Mesh(new THREE.BoxGeometry(12, 0.02, 4), lam(0x8fd2f2)), 5, 0.01, -8);
+  const wallM = lam(0x252a3d);
+  for (const [x, z, w, d] of [[0, -11.2, 26.8, 0.4], [0, 11.2, 26.8, 0.4], [-13.2, 0, 0.4, 22], [13.2, 0, 0.4, 22]]) {
+    put(new THREE.Mesh(new THREE.BoxGeometry(w, 5, d), wallM), x, 2.5, z);
+    solid(x - w / 2, 0, z - d / 2, x + w / 2, 5, z + d / 2);
+  }
+  const sc = document.createElement('canvas'); sc.width = 1024; sc.height = 256;
+  const sg = sc.getContext('2d');
+  sg.fillStyle = '#1b2033'; sg.fillRect(0, 0, 1024, 256);
+  sg.textAlign = 'center'; sg.fillStyle = '#f2c14e'; sg.font = 'bold 110px sans-serif'; sg.fillText('PVP ARENAS', 512, 130);
+  sg.fillStyle = '#c5cedb'; sg.font = '54px sans-serif'; sg.fillText('Fly into a portal to pick your game', 512, 210);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(8, 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sc) }));
+  put(sign, 0, 3.7, -10.9);
+  addPortal(-5, -9, 0, 'NORMAL PVP', 'Punch a friend', 0xe05a5a, 'duel');
+  addPortal(5, -9, 0, 'SNOWBALL FIGHT', 'Throw snowballs', 0x7fd0ff, 'snow');
+  addPortal(0, 9, Math.PI, 'LOBBY', 'Back to the hub', 0x5fb49c, 'lobby');
+}
+
+/* ---------- Snowball Fight: a snowy arena with forts, and it snows the whole time ---------- */
+const snowArena = makeArea('snow', new THREE.Vector3(-16, 0, 0), 0xc4d8ee);
+const SNOW_SPAWN = [new THREE.Vector3(-16, 0, 0), new THREE.Vector3(16, 0, 0)];
+build = snowArena;
+const SNOW_FLAKES = 1600;
+const snowFlakes = new THREE.Points(
+  new THREE.BufferGeometry(),
+  new THREE.PointsMaterial({ color: 0xffffff, size: 0.09, transparent: true, opacity: 0.95, depthWrite: false })
+);
+{
+  const grp = snowArena.group;
+  const lam = (hex, extra) => new THREE.MeshLambertMaterial(Object.assign({ color: hex }, extra || {}));
+  const snowM = lam(0xf4f8ff), packM = lam(0xd9e6f4), iceM = lam(0x9fd8f2, { transparent: true, opacity: 0.9 });
+  const trunkM = lam(0x6b4a2c), pineM = lam(0x1f6a46), capM = lam(0xffffff), coalM = lam(0x1b1b1b), noseM = lam(0xe8782a);
+  const put = (mesh, x, y, z) => { mesh.position.set(x, y, z); grp.add(mesh); return mesh; };
+  const solid = (x0, y0, z0, x1, y1, z1) => snowArena.boxes.push({ min: new THREE.Vector3(x0, y0, z0), max: new THREE.Vector3(x1, y1, z1) });
+  const block = (x, z, w, h, d, mat) => { put(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat || packM), x, h / 2, z); solid(x - w / 2, 0, z - d / 2, x + w / 2, h, z + d / 2); };
+
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(700, 700), lam(0x5f8fb2, { transparent: true, opacity: 0.9 }));
+  water.rotation.x = -Math.PI / 2;
+  put(water, 0, -3, 0);
+  put(new THREE.Mesh(new THREE.BoxGeometry(46, 0.6, 32), snowM), 0, -0.3, 0);       // the snowy ground
+  put(new THREE.Mesh(new THREE.BoxGeometry(47, 2.4, 33), packM), 0, -1.8, 0);        // packed snow under it
+  solid(-23, -3, -16, 23, 0, 16);
+
+  // Each side has a snow fort: three walls with gaps to look and throw through
+  for (const s of [-1, 1]) {
+    block(s * 10, -9, 1.2, 1.7, 5, packM);
+    block(s * 10, 0, 1.2, 1.1, 4, packM);
+    block(s * 10, 9, 1.2, 1.7, 5, packM);
+    block(s * 13, -4.5, 3, 1.3, 1.2, packM);
+    block(s * 13, 4.5, 3, 1.3, 1.2, packM);
+    block(s * 5, -5.5, 2.2, 1.4, 1.2, packM);
+    block(s * 5, 5.5, 2.2, 1.4, 1.2, packM);
+  }
+  // Ice pillars: tall enough to hide behind or swing around
+  for (const [x, z] of [[-2.5, -6], [2.5, -6], [-2.5, 6], [2.5, 6]]) block(x, z, 1.1, 3.4, 1.1, iceM);
+  // An igloo in the middle
+  const dome = put(new THREE.Mesh(new THREE.SphereGeometry(2.6, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), snowM), 0, 0, 0);
+  solid(-2.2, 0, -2.2, 2.2, 2.2, 2.2);
+  const door = put(new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.5, 1.2), coalM), 0, 0.75, 2.5);
+  door.material = coalM;
+  // Pine trees along the back, with snow on them
+  for (const [x, z] of [[-18, -13], [-8, -14], [8, -14], [18, -13], [-18, 13], [-8, 14], [8, 14], [18, 13], [0, -14.5], [0, 14.5]]) {
+    const t = new THREE.Group();
+    t.position.set(x, 0, z);
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.3, 2, 8), trunkM); trunk.position.y = 1; t.add(trunk);
+    for (const [oy, r, hh] of [[2.3, 1.7, 2.0], [3.5, 1.35, 1.8], [4.6, 0.95, 1.6]]) {
+      const c = new THREE.Mesh(new THREE.ConeGeometry(r, hh, 10), pineM); c.position.y = oy; t.add(c);
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.72, hh * 0.45, 10), capM); cap.position.y = oy + hh * 0.3; t.add(cap);
+    }
+    grp.add(t);
+    solid(x - 0.4, 0, z - 0.4, x + 0.4, 3, z + 0.4);
+  }
+  // Two snowmen to cheer you on
+  for (const [x, z] of [[-6, -12], [6, 12]]) {
+    const g = new THREE.Group(); g.position.set(x, 0, z);
+    for (const [oy, r] of [[0.55, 0.55], [1.35, 0.42], [2.0, 0.3]]) { const b = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), snowM); b.position.y = oy; g.add(b); }
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.3, 8), noseM); nose.rotation.x = Math.PI / 2; nose.position.set(0, 2.0, 0.34); g.add(nose);
+    for (const ex of [-0.1, 0.1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), coalM); e.position.set(ex, 2.08, 0.27); g.add(e); }
+    grp.add(g);
+  }
+  // A sign that says how to play (readable from where you spawn)
+  const c = document.createElement('canvas'); c.width = 512; c.height = 320;
+  const g = c.getContext('2d');
+  g.fillStyle = '#1b2a44'; g.fillRect(0, 0, 512, 320);
+  g.textAlign = 'center'; g.fillStyle = '#9fe0ff'; g.font = 'bold 52px sans-serif'; g.fillText('SNOWBALL FIGHT', 256, 70);
+  g.fillStyle = '#eef6ff'; g.font = '32px sans-serif';
+  g.fillText('Trigger near the ground', 256, 112);
+  g.fillText('= pick up a snowball', 256, 150);
+  g.fillText('Trigger again to throw it', 256, 192);
+  g.fillText('Each hit takes 1 hp', 256, 234);
+  g.fillStyle = '#c5cedb'; g.font = '26px sans-serif'; g.fillText('Fall in the water and you respawn', 256, 290);
+  for (const s of [-1, 1]) {
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.5), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) }));
+    sign.position.set(s * 19, 1.9, 0); sign.rotation.y = s < 0 ? Math.PI / 2 : -Math.PI / 2;
+    grp.add(sign);
+  }
+  addPortal(-21, 0, Math.PI / 2, 'LOBBY', 'Leave the arena', 0x5fb49c, 'lobby');
+  addPortal(21, 0, -Math.PI / 2, 'LOBBY', 'Leave the arena', 0x5fb49c, 'lobby');
+
+  // Falling snow
+  const pos = new Float32Array(SNOW_FLAKES * 3);
+  for (let i = 0; i < SNOW_FLAKES; i++) { pos[i * 3] = (Math.random() - 0.5) * 36; pos[i * 3 + 1] = Math.random() * 16; pos[i * 3 + 2] = (Math.random() - 0.5) * 36; }
+  snowFlakes.geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  snowFlakes.frustumCulled = false;
+  grp.add(snowFlakes);
+}
+const snowSeed = new Float32Array(SNOW_FLAKES);
+for (let i = 0; i < SNOW_FLAKES; i++) snowSeed[i] = Math.random() * 6.28;
+let snowTime = 0;
+function snowTick(dt) {
+  if (current !== snowArena) return;
+  snowTime += dt;
+  const a = snowFlakes.geometry.attributes.position, p = a.array;
+  for (let i = 0; i < SNOW_FLAKES; i++) {
+    p[i * 3 + 1] -= (1.3 + (snowSeed[i] % 1) * 1.1) * dt;
+    p[i * 3] += Math.sin(snowTime * 0.7 + snowSeed[i]) * 0.25 * dt;
+    if (p[i * 3 + 1] < 0) { p[i * 3 + 1] = 16; p[i * 3] = (Math.random() - 0.5) * 36; p[i * 3 + 2] = (Math.random() - 0.5) * 36; }
+  }
+  a.needsUpdate = true;
+  snowFlakes.position.set(Math.round(headWorld.x), 0, Math.round(headWorld.z));   // the snow follows you around
+}
+
 let current = null;
 let spawnOffset = 0;
 let portalCooldown = 0;
@@ -3542,6 +3738,7 @@ function step(dt) {
       }
     }
   }
+  snowHandsTick();
   if (knock.lengthSq() > 0.01) {
     rig.position.addScaledVector(knock, dt);
     knock.multiplyScalar(Math.exp(-dt * 6));
@@ -3602,9 +3799,9 @@ function step(dt) {
   headWorld.copy(camera.position).add(rig.position);
 
   // Duel arena: falling in the water just puts you back on your island.
-  if (current === duel && headWorld.y < -3.3) {
+  if ((current === duel || current === snowArena) && headWorld.y < -3.3) {
     duelRespawn(duelMe());
-    showMessage('SPLASH!', 'Back to your island');
+    showMessage('SPLASH!', current === snowArena ? 'Back to your side' : 'Back to your island');
     pulse(hands[0]);
     pulse(hands[1]);
     headWorld.copy(camera.position).add(rig.position);
@@ -4009,7 +4206,7 @@ function monsterTick(dt) {
     if (grip && !grabbed[si]) {
       let best = null, bd = 1.2;
       for (const r of remotes.values()) {
-        if (r.area !== current.id || current === duel || grabbed.includes(r.id)) continue;
+        if (r.area !== current.id || isPvp() || grabbed.includes(r.id)) continue;
         mpt.copy(r.head); mpt.y -= 0.3;
         const d = h.world.distanceTo(mpt);
         if (d < bd) { bd = d; best = r; }
@@ -4036,7 +4233,7 @@ function releaseHeld(v) {
 function heldUpdate() {
   if (!heldBy) return;
   const r = remotes.get(heldBy);
-  if (!r || r.area !== current.id || current === duel || performance.now() - heldAt > 20000) { releaseHeld(); return; }
+  if (!r || r.area !== current.id || isPvp() || performance.now() - heldAt > 20000) { releaseHeld(); return; }
   const t = heldHand ? r.hands.right : r.hands.left;
   rig.position.set(t.x - camera.position.x, t.y + 0.1 - camera.position.y, t.z - camera.position.z);
   vel.set(0, 0, 0);
@@ -4045,7 +4242,7 @@ function heldUpdate() {
 }
 function onGrabMessage(m) {
   if (m.on) {
-    if (heldBy || performance.now() < grabImmune || current === duel || !remotes.has(m.by)) return;
+    if (heldBy || performance.now() < grabImmune || isPvp() || !remotes.has(m.by)) return;
     heldBy = m.by; heldHand = m.hd ? 1 : 0; heldAt = performance.now();
     showMessage('PICKED UP!', 'A monster has you');
     pulse(hands[0]); pulse(hands[1]);
@@ -4215,7 +4412,7 @@ function hammerTick(dt) {
   if (!h.hmPrev) h.hmPrev = new THREE.Vector3().copy(h.world);
   hmV.copy(h.world).sub(h.hmPrev).divideScalar(Math.max(dt, 0.001));
   h.hmPrev.copy(h.world);
-  if (itemIndex !== HAMMER || !hammerUnlocked || current === duel || hmCool > 0 || hmV.length() < 5) return;
+  if (itemIndex !== HAMMER || !hammerUnlocked || isPvp() || hmCool > 0 || hmV.length() < 5) return;
   hmTop.copy(h.world); hmTop.y += 0.5;
   for (const r of remotes.values()) {
     if (r.area !== current.id) continue;
@@ -4232,7 +4429,9 @@ function hammerTick(dt) {
 
 /* ---------- Duel: matches, health and punches ---------- */
 const DUEL_MAX_HP = 10;
-const duelNow = { st: 'wait', a: 0, b: 0, ha: DUEL_MAX_HP, hb: DUEL_MAX_HP, w: 0, q: 0 };
+const newDuelState = () => ({ st: 'wait', a: 0, b: 0, ha: DUEL_MAX_HP, hb: DUEL_MAX_HP, w: 0, q: 0 });
+const duelStates = { duel: newDuelState(), snow: newDuelState() };   // normal PVP and the Snowball Fight keep separate matches
+let duelNow = duelStates.duel;                                       // the match of the arena you are standing in
 const duelHudCanvas = document.createElement('canvas');
 duelHudCanvas.width = 512; duelHudCanvas.height = 160;
 const dhg = duelHudCanvas.getContext('2d');
@@ -4265,7 +4464,7 @@ const duelMe = () => (duelNow.a && duelNow.a === myId ? 0 : duelNow.b && duelNow
 const duelName = (id) => (id === myId ? 'You' : ((roster.get(id) || {}).name || 'Gorilla'));
 
 function duelRespawn(idx) {
-  rig.position.copy(DUEL_SPAWN[idx === 1 ? 1 : 0]);
+  rig.position.copy((current === snowArena ? SNOW_SPAWN : DUEL_SPAWN)[idx === 1 ? 1 : 0]);
   if (idx < 0) rig.position.x += spawnOffset;
   vel.set(0, 0, 0);
   knock.set(0, 0, 0);
@@ -4276,15 +4475,19 @@ function duelRespawn(idx) {
 
 function onDuelMessage(m) {
   const hp = (v) => Math.max(0, Math.min(DUEL_MAX_HP, v | 0));
-  duelNow.st = m.st === 'fight' || m.st === 'over' ? m.st : 'wait';
-  duelNow.a = m.a | 0; duelNow.b = m.b | 0;
-  duelNow.ha = hp(m.ha); duelNow.hb = hp(m.hb);
-  duelNow.w = m.w | 0; duelNow.q = m.q | 0;
-  if (current !== duel) return;
+  const key = m.m === 'snow' ? 'snow' : 'duel';
+  const S = duelStates[key];
+  S.st = m.st === 'fight' || m.st === 'over' ? m.st : 'wait';
+  S.a = m.a | 0; S.b = m.b | 0;
+  S.ha = hp(m.ha); S.hb = hp(m.hb);
+  S.w = m.w | 0; S.q = m.q | 0;
+  if (current.id !== key) return;
+  duelNow = S;
+  const snowy = key === 'snow';
   const idx = duelMe();
   if (m.ev === 'start' && idx >= 0) {
     duelRespawn(idx);
-    showMessage('FIGHT!', 'Punch the other gorilla');
+    showMessage('FIGHT!', snowy ? 'Grab snow from the ground and throw it' : 'Punch the other gorilla');
     pulse(hands[0]); pulse(hands[1]);
   } else if (m.ev === 'hit') {
     if (m.v === myId) {
@@ -4307,7 +4510,7 @@ function onDuelMessage(m) {
       const loserHp = m.w === m.a ? m.hb : m.ha;
       const paid = won && loserHp < DUEL_MAX_HP;      // you have to land at least one hit to get paid
       if (paid) addCoins(COIN_REWARD.pvp);
-      showMessage(won ? 'YOU WIN!' : 'YOU LOST', won ? 'Nice punching!' : 'Next match starts soon', paid ? '+' + COIN_REWARD.pvp + ' Kiwi Coins' : undefined);
+      showMessage(won ? 'YOU WIN!' : 'YOU LOST', won ? (snowy ? 'Nice throwing!' : 'Nice punching!') : 'Next match starts soon', paid ? '+' + COIN_REWARD.pvp + ' Kiwi Coins' : undefined);
     }
     else showMessage(duelName(m.w) + ' WINS!', 'Next match starts soon');
   }
@@ -4332,7 +4535,7 @@ function duelHudDraw(ang, showArrow) {
   if (duelNow.st === 'wait') {
     g.textAlign = 'center';
     g.fillStyle = '#f2c14e'; g.font = 'bold 40px sans-serif';
-    g.fillText('PVP ARENA', 256, 64);
+    g.fillText(current === snowArena ? 'SNOWBALL FIGHT' : 'PVP ARENA', 256, 64);
     g.fillStyle = '#eef1f6'; g.font = '30px sans-serif';
     g.fillText('Waiting for another player...', 256, 116);
     duelHudTex.needsUpdate = true;
@@ -4366,13 +4569,14 @@ function duelHudDraw(ang, showArrow) {
   let line = '';
   if (duelNow.st === 'over') line = duelName(duelNow.w) + (duelNow.w === myId ? ' win!' : ' wins!');
   else if (me < 0) line = 'Fight in progress - you are up next';
-  else line = 'Punch fast to land a hit';
+  else line = current === snowArena ? 'Grab snow, then throw it' : 'Punch fast to land a hit';
   g.fillText(line, 256, 128, 480);
   duelHudTex.needsUpdate = true;
 }
 
 function duelTick(dt, presenting) {
-  const inDuel = current === duel;
+  const inDuel = current === duel || current === snowArena;
+  if (inDuel) duelNow = duelStates[current.id];
   duelHudMesh.visible = inDuel;
   if (!inDuel) {
     duelFlashMesh.visible = false;
@@ -4388,7 +4592,7 @@ function duelTick(dt, presenting) {
 
   // Health bars floating over the fighters
   for (const r of remotes.values()) {
-    const fighting = duelNow.st !== 'wait' && (r.id === duelNow.a || r.id === duelNow.b) && r.area === 'duel';
+    const fighting = duelNow.st !== 'wait' && (r.id === duelNow.a || r.id === duelNow.b) && r.area === current.id;
     if (!fighting) { if (r.hpBar) r.hpBar.visible = false; continue; }
     if (!r.hpBar) {
       const c = document.createElement('canvas');
@@ -4418,7 +4622,7 @@ function duelTick(dt, presenting) {
       const speed = fistHas[i] ? dv1.copy(h.eff).sub(fistPrev[i]).length() / Math.max(dt, 0.001) : 0;
       fistPrev[i].copy(h.eff);
       fistHas[i] = true;
-      if (opp && opp.area === 'duel' && duelNow.st === 'fight' && fistCool <= 0 && !h.touching && speed > 3.0) {
+      if (current === duel && opp && opp.area === 'duel' && duelNow.st === 'fight' && fistCool <= 0 && !h.touching && speed > 3.0) {
         dv2.copy(opp.head); dv2.y -= 0.45;
         if (h.world.distanceTo(opp.head) < 0.5 || h.world.distanceTo(dv2) < 0.55) {
           fistCool = 0.5;
@@ -4431,7 +4635,7 @@ function duelTick(dt, presenting) {
 
   // Heads-up display: health bars, and an arrow toward the opponent
   let ang = 0, showArrow = false;
-  if (opp && opp.area === 'duel' && duelNow.st === 'fight') {
+  if (opp && opp.area === current.id && duelNow.st === 'fight') {
     camera.getWorldDirection(dv3);
     dv1.copy(opp.head).sub(headWorld);
     ang = Math.atan2(dv1.x * -dv3.z + dv1.z * dv3.x, dv1.x * dv3.x + dv1.z * dv3.z);
@@ -4492,7 +4696,7 @@ function onNetMessage(m) {
   } else if (m.t === 'grab') {
     onGrabMessage(m);
   } else if (m.t === 'slam') {
-    if (current !== duel && Array.isArray(m.k)) {
+    if (!isPvp() && Array.isArray(m.k)) {
       knock.set(m.k[0], m.k[1], m.k[2]);
       heldBy = 0;
       showMessage('SMASHED!', 'Hit by the Kiwi Hammer');
@@ -4503,7 +4707,7 @@ function onNetMessage(m) {
     const r = remotes.get(m.id);
     if (r && m.a === current.id && Array.isArray(m.o) && Array.isArray(m.d)) {
       const o = new THREE.Vector3().fromArray(m.o), d = new THREE.Vector3().fromArray(m.d);
-      if (d.lengthSq() > 0.01) spawnShot(o, d.normalize());
+      if (d.lengthSq() > 0.01) spawnShot(o, d.normalize(), m.a === 'snow', false);
     }
   } else if (m.t === 'full') {
     gaveUp = true;
@@ -4593,7 +4797,7 @@ function switchRoom(code, quiet) {
   retries = 0;
   myId = 0;
   spawnOffset = 0;
-  duelNow.st = 'wait'; duelNow.a = 0; duelNow.b = 0; duelNow.ha = DUEL_MAX_HP; duelNow.hb = DUEL_MAX_HP; duelNow.w = 0; duelNow.q = 0;
+  duelStates.duel = newDuelState(); duelStates.snow = newDuelState(); duelNow = duelStates.duel;
   roomName = '';
   rcDirty = true;
   if (!quiet) {
@@ -4918,6 +5122,7 @@ renderer.setAnimationLoop(() => {
   updateVisuals(presenting, dt);
   netTick(dt, presenting);
   duelTick(dt, presenting);
+  snowTick(dt);
   rcTick(dt);
   staffTick(dt, presenting);
   hammerTick(dt);
