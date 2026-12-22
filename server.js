@@ -97,29 +97,32 @@ function addScore(mode, name, ms) {
   return list.some((e) => e.n === name && e.ms === ms);
 }
 
-const AREAS = new Set(['lobby', 'park', 'onlyup', 'zerog', 'duel', 'store', 'mod']);
+const AREAS = new Set(['lobby', 'park', 'onlyup', 'zerog', 'duel', 'snow', 'pvp', 'store', 'mod']);
+const FIGHT = new Set(['duel', 'snow']);   // arenas with a match: normal PVP and the Snowball Fight
 
 // ---------- Duel matches ----------
-// Everyone standing in the duel arena joins a queue. The first two fight; the winner
+// Everyone standing in an arena joins that arena's queue. The first two fight; the winner
 // stays on for the next match and the loser goes to the back of the line.
+// Normal PVP ('duel') and the Snowball Fight ('snow') each keep their own match.
 const DUEL_HP = 10;
 const DUEL_RESTART_MS = 6000;
-const DUEL_HIT_GAP_MS = 350;
-const DUEL_REACH = 4;
+const DUEL_HIT_GAP_MS = { duel: 350, snow: 200 };
+const DUEL_REACH = { duel: 4, snow: 40 };
 
-function duelOf(room) {
-  if (!room.duel) room.duel = { st: 'wait', a: 0, b: 0, ha: DUEL_HP, hb: DUEL_HP, w: 0, queue: [], timer: null };
-  return room.duel;
+function duelOf(room, key) {
+  if (!room.duels) room.duels = {};
+  if (!room.duels[key]) room.duels[key] = { st: 'wait', a: 0, b: 0, ha: DUEL_HP, hb: DUEL_HP, w: 0, queue: [], timer: null };
+  return room.duels[key];
 }
 
-function duelSend(room, ev, by, v) {
-  const d = duelOf(room);
+function duelSend(room, key, ev, by, v) {
+  const d = duelOf(room, key);
   const waiting = d.queue.filter((id) => id !== d.a && id !== d.b).length;
-  broadcast(room, { t: 'duel', st: d.st, a: d.a, b: d.b, ha: d.ha, hb: d.hb, w: d.w, q: waiting, ev: ev || '', by: by || 0, v: v || 0 });
+  broadcast(room, { t: 'duel', m: key, st: d.st, a: d.a, b: d.b, ha: d.ha, hb: d.hb, w: d.w, q: waiting, ev: ev || '', by: by || 0, v: v || 0 });
 }
 
-function duelTryStart(room) {
-  const d = duelOf(room);
+function duelTryStart(room, key) {
+  const d = duelOf(room, key);
   if (d.st !== 'wait' || d.queue.length < 2) return false;
   d.a = d.queue[0];
   d.b = d.queue[1];
@@ -127,55 +130,59 @@ function duelTryStart(room) {
   d.hb = DUEL_HP;
   d.w = 0;
   d.st = 'fight';
-  duelSend(room, 'start');
+  duelSend(room, key, 'start');
   return true;
 }
 
-function duelReset(room) {
-  const d = duelOf(room);
+function duelReset(room, key) {
+  const d = duelOf(room, key);
   clearTimeout(d.timer);
   d.timer = null;
   d.st = 'wait';
   d.a = 0; d.b = 0; d.w = 0;
   d.ha = DUEL_HP; d.hb = DUEL_HP;
-  if (!duelTryStart(room)) duelSend(room, 'wait');
+  if (!duelTryStart(room, key)) duelSend(room, key, 'wait');
 }
 
-function duelFinish(room, winner) {
-  const d = duelOf(room);
+function duelFinish(room, key, winner) {
+  const d = duelOf(room, key);
   const loser = winner === d.a ? d.b : d.a;
-  const inArena = (id) => { const c = room.get(id); return !!c && c.area === 'duel'; };
+  const inArena = (id) => { const c = room.get(id); return !!c && c.area === key; };
   d.st = 'over';
   d.w = winner;
   d.queue = d.queue.filter((id) => id !== winner && id !== loser);
   if (inArena(winner)) d.queue.unshift(winner);
   if (inArena(loser)) d.queue.push(loser);
-  duelSend(room, 'end');
+  duelSend(room, key, 'end');
   clearTimeout(d.timer);
-  d.timer = setTimeout(() => { if (room.size > 0) duelReset(room); }, DUEL_RESTART_MS);
+  d.timer = setTimeout(() => { if (room.size > 0) duelReset(room, key); }, DUEL_RESTART_MS);
   if (d.timer.unref) d.timer.unref();
 }
 
-// Call after someone enters or leaves the arena (or disconnects).
-function duelChanged(room, id) {
-  const d = duelOf(room);
+function duelChangedIn(room, key, id) {
+  const d = duelOf(room, key);
   const c = room.get(id);
-  const inside = !!c && c.area === 'duel';
+  const inside = !!c && c.area === key;
   const at = d.queue.indexOf(id);
   if (inside && at < 0) d.queue.push(id);
   if (!inside && at >= 0) d.queue.splice(at, 1);
   if (d.st === 'fight' && !inside && (id === d.a || id === d.b)) {
     const other = id === d.a ? d.b : d.a;
     const oc = room.get(other);
-    if (oc && oc.area === 'duel') duelFinish(room, other);
-    else duelReset(room);
+    if (oc && oc.area === key) duelFinish(room, key, other);
+    else duelReset(room, key);
     return;
   }
   if (d.st === 'wait') {
-    if (!duelTryStart(room)) duelSend(room, 'wait');
+    if (!duelTryStart(room, key)) duelSend(room, key, 'wait');
     return;
   }
-  duelSend(room, '');
+  duelSend(room, key, '');
+}
+
+// Call after someone enters or leaves an arena (or disconnects).
+function duelChanged(room, id) {
+  for (const key of FIGHT) duelChangedIn(room, key, id);
 }
 
 
@@ -276,16 +283,16 @@ wss.on('connection', (ws) => {
       const tt = Number.isInteger(msg.tt) && msg.tt >= 0 && msg.tt < 4 ? msg.tt : 0;
       const mn = msg.mn ? 1 : 0;
       me.mon = mn;
-      if (wasArea !== msg.a && (wasArea === 'duel' || msg.a === 'duel')) duelChanged(room, me.id);
+      if (wasArea !== msg.a && (FIGHT.has(wasArea) || FIGHT.has(msg.a))) duelChanged(room, me.id);
       broadcast(room, { t: 'p', id: me.id, a: msg.a, c: color, hat, fc, sh, item, h, f, l, r, ar: ar || undefined, tl: !!msg.tl, tr: !!msg.tr, tt, mn }, me.id);
       return;
     }
 
     // A monster picks a player up (or lets go). Only the player being held hears about it.
     if (msg.t === 'grab') {
-      if (msg.on && (!me.mon || me.area === 'duel')) return;
+      if (msg.on && (!me.mon || FIGHT.has(me.area))) return;
       const victim = room.get(msg.v);
-      if (!victim || victim === me || victim.area !== me.area || victim.area === 'duel') return;
+      if (!victim || victim === me || victim.area !== me.area || FIGHT.has(victim.area)) return;
       const v = Array.isArray(msg.vel) && msg.vel.length === 3 && msg.vel.every((n) => typeof n === 'number' && Number.isFinite(n))
         ? msg.vel.map((n) => Math.max(-15, Math.min(15, n))) : [0, 0, 0];
       send(victim.ws, { t: 'grab', by: me.id, on: msg.on ? 1 : 0, hd: msg.hd ? 1 : 0, vel: v });
@@ -293,7 +300,7 @@ wss.on('connection', (ws) => {
     }
 
     if (msg.t === 'slam') {                    // the Kiwi Hammer: knocks another player back
-      if (me.item !== 4 || me.area === 'duel') return;
+      if (me.item !== 4 || FIGHT.has(me.area)) return;
       if (now - (me.lastSlam || 0) < 450) return;
       const victim = room.get(msg.v);
       if (!victim || victim === me || victim.area !== me.area) return;
@@ -345,23 +352,25 @@ wss.on('connection', (ws) => {
     }
 
     if (msg.t === 'hit') {
-      const d = room.duel;
-      if (!d || d.st !== 'fight' || me.area !== 'duel') return;
+      const key = me.area;
+      if (!FIGHT.has(key)) return;
+      const d = room.duels && room.duels[key];
+      if (!d || d.st !== 'fight') return;
       if (me.id !== d.a && me.id !== d.b) return;
       const vid = me.id === d.a ? d.b : d.a;
       if (msg.v !== vid) return;
-      if (me.lastHit && now - me.lastHit < DUEL_HIT_GAP_MS) return;
+      if (me.lastHit && now - me.lastHit < DUEL_HIT_GAP_MS[key]) return;
       const victim = room.get(vid);
-      if (!victim || victim.area !== 'duel') return;
+      if (!victim || victim.area !== key) return;
       if (me.pos && victim.pos) {
         const dx = me.pos[0] - victim.pos[0], dy = me.pos[1] - victim.pos[1], dz = me.pos[2] - victim.pos[2];
-        if (Math.sqrt(dx * dx + dy * dy + dz * dz) > DUEL_REACH) return;
+        if (Math.sqrt(dx * dx + dy * dy + dz * dz) > DUEL_REACH[key]) return;
       }
       me.lastHit = now;
       let left;
       if (vid === d.a) left = --d.ha; else left = --d.hb;
-      duelSend(room, 'hit', me.id, vid);
-      if (left <= 0) duelFinish(room, me.id);
+      duelSend(room, key, 'hit', me.id, vid);
+      if (left <= 0) duelFinish(room, key, me.id);
       return;
     }
 
@@ -376,9 +385,9 @@ wss.on('connection', (ws) => {
     if (!me || !room) return;
     room.delete(me.id);
     broadcast(room, { t: 'leave', id: me.id }, me.id);
-    if (room.duel) duelChanged(room, me.id);
+    if (room.duels) duelChanged(room, me.id);
     if (room.size === 0) {
-      if (room.duel) clearTimeout(room.duel.timer);
+      if (room.duels) for (const k of Object.keys(room.duels)) clearTimeout(room.duels[k].timer);
       rooms.delete(roomCode);
     }
   });
@@ -391,7 +400,7 @@ setInterval(() => {
   const now = Date.now();
   for (const room of rooms.values()) {
     for (const c of room.values()) {
-      if (c.area === 'duel' && now - c.lastP > 10000) {
+      if (FIGHT.has(c.area) && now - c.lastP > 10000) {
         c.area = 'away';
         duelChanged(room, c.id);
       }
