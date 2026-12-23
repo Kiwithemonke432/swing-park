@@ -1616,6 +1616,38 @@ function buildKiwiShirt() {
   return g;
 }
 
+// OG badge: a yellow plaque with a thick black outline and the letters OG. It is worn on the belly
+// (it lives in the shirt slot), and it is free: you unlock it at the stand in the back of the lobby.
+let ogCanvas = null;
+function ogBadgeCanvas() {
+  if (ogCanvas) return ogCanvas;
+  const c = ogCanvas = document.createElement('canvas');
+  c.width = 400; c.height = 270;
+  const g = c.getContext('2d');
+  const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+  g.fillStyle = '#0b0b0b'; rr(4, 4, 392, 262, 58); g.fill();
+  g.fillStyle = '#d6b93c'; rr(34, 32, 332, 206, 34); g.fill();
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '900 165px "Arial Rounded MT Bold", "Arial Black", Arial, sans-serif';
+  g.lineJoin = 'round'; g.lineWidth = 15; g.strokeStyle = '#0b0b0b';
+  g.strokeText('OG', 200, 142);                    // outlined letters, like the drawing
+  return c;
+}
+function buildOGBadge() {                          // as worn: on the chest, a little to the side
+  const g = new THREE.Group();
+  const pr = printPlane(0.2, 0.135, ogBadgeCanvas());
+  pr.position.set(-0.12, 0.05, 0.208);            // up on the chest, to one side
+  pr.rotation.order = 'YXZ';
+  pr.rotation.y = -0.31; pr.rotation.x = -0.07;
+  g.add(pr);
+  return g;
+}
+function buildOGBadgeShow() {                      // for display: just the plaque, facing you
+  const g = new THREE.Group();
+  g.add(printPlane(0.2, 0.135, ogBadgeCanvas()));
+  return g;
+}
+
 // Smiley mask: a round yellow face with two oval eyes and a big smile.
 const smileYellowMat = new THREE.MeshLambertMaterial({ color: 0xf3cf0a, emissive: 0x8a7400 });
 const smileDiscGeo = new THREE.CylinderGeometry(1, 1, 1, 36);
@@ -1730,6 +1762,7 @@ const HATS = [
   { name: 'Traffic cone', build: buildTrafficCone, price: 15 },
   { name: 'Kiwis Club cap', build: buildKiwiCap, price: 20 },
   { name: 'I Love Kiwi shirt', build: buildKiwiShirt, showY: 1.0, price: 25, cat: 'shirt' },
+  { name: 'OG badge', build: buildOGBadge, show: buildOGBadgeShow, showY: 1.0, cat: 'shirt' },   // free: unlocked at the stand in the lobby
 ];
 
 // A low-poly gorilla: head, floating torso, long arms, big fists.
@@ -2268,7 +2301,7 @@ const hatPads = HATS.map((h, k) => {
   pad.position.set(x, 0.81, 0.05);
   wardGroup.add(pad);
   if (h.build) {
-    const m = h.build();
+    const m = (h.show || h.build)();
     m.scale.setScalar(1.25);
     m.position.set(x, h.showY ? h.showY : 0.74, 0.05);
     wardGroup.add(m);
@@ -2595,6 +2628,77 @@ function pokeShop(h) {
     h.nearShop = idx;
     if (idx >= 0) touchShopItem(idx, h);
   }
+}
+
+/* ---------- OG badge stand (back of the lobby): free, touch it twice to unlock ---------- */
+const OG = HATS.findIndex((h) => h.name === 'OG badge');
+const OG_X = -8, OG_Z = -18.1;
+const ogPos = new THREE.Vector3(OG_X, 1.4, OG_Z + 0.12);
+let ogPickAt = -1e9;
+let drawOGSign = () => {};
+{
+  const grp = new THREE.Group();
+  grp.position.set(OG_X, 0, OG_Z);
+  lobby.group.add(grp);
+  part(unitCyl, material(0x2a3140), grp, 0, 0.45, 0, 0.5, 0.9, 0.5);          // pedestal
+  part(unitCyl, material(0xd6b93c), grp, 0, 0.92, 0, 0.56, 0.05, 0.56);       // gold top
+  part(unitCyl, material(0x1b2230), grp, 0, 0.1, 0, 0.58, 0.2, 0.58);         // base
+  lobby.boxes.push({ min: new THREE.Vector3(OG_X - 0.55, 0, OG_Z - 0.55), max: new THREE.Vector3(OG_X + 0.55, 0.95, OG_Z + 0.55) });
+  const model = buildOGBadgeShow();
+  model.scale.setScalar(2.2);
+  model.position.set(0, 1.4, 0.12);
+  grp.add(model);
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 160;
+  const g = c.getContext('2d');
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.28), new THREE.MeshBasicMaterial({ map: tex }));
+  sign.position.set(0, 0.55, 0.505);
+  grp.add(sign);
+  drawOGSign = () => {
+    g.fillStyle = '#141a2b'; g.fillRect(0, 0, 512, 160);
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = '#eef1f6'; g.font = 'bold 60px sans-serif';
+    g.fillText('OG BADGE', 256, 50, 480);
+    const own = ownedHats.has(OG);
+    g.fillStyle = own ? '#7dff6a' : '#f2c14e'; g.font = 'bold 44px sans-serif';
+    g.fillText(own ? 'UNLOCKED' : 'FREE - touch it twice', 256, 114, 480);
+    tex.needsUpdate = true;
+  };
+  drawOGSign();
+}
+
+function touchOG(h) {
+  pulse(h);
+  if (ownedHats.has(OG)) {
+    showMessage('OG BADGE', 'You already have it. It is under SHIRT in your Wardrobe');
+    ogPickAt = -1e9;
+    return;
+  }
+  const now = performance.now();
+  if (now - ogPickAt < 6000) {
+    ownedHats.add(OG);
+    saveCosmetics();
+    refreshWardrobe();
+    selectHat(OG);
+    drawOGSign();
+    ogPickAt = -1e9;
+    showMessage('YOU UNLOCKED THE OG BADGE!', 'It is under SHIRT in your Wardrobe');
+    burst(ogPos);
+    pulse(hands[0]);
+    pulse(hands[1]);
+    return;
+  }
+  ogPickAt = now;
+  showMessage('OG BADGE - FREE', 'Touch it again to unlock');
+}
+
+function pokeOG(h) {
+  if (current !== lobby) { h.nearOG = false; return; }
+  const near = h.world.distanceTo(ogPos) < 0.32;
+  if (near && !h.nearOG) touchOG(h);
+  h.nearOG = near;
 }
 
 const sHead = new THREE.Vector3(), sFwd = new THREE.Vector3();
@@ -3596,7 +3700,7 @@ function enterArea(a, at) {
   vel.set(0, 0, 0);
   samples.length = 0;
   wasTouching = false;
-  for (const h of hands) { h.touching = false; h.hasPrev = false; h.nearIdx = -1; h.nearKey = -1; h.nearShop = -1; }
+  for (const h of hands) { h.touching = false; h.hasPrev = false; h.nearIdx = -1; h.nearKey = -1; h.nearShop = -1; h.nearOG = false; }
   portalCooldown = 1;
   runStart = null;
   zip.state = 'ready'; zip.s = 0; zipPlace();
@@ -3697,6 +3801,7 @@ function step(dt) {
     pokeNameComputer(h);
     pokeWardrobe(h);
     pokeShop(h);
+    pokeOG(h);
     pokeModRoom(h);
 
     let touching = contact(h.world, HAND_RADIUS, h.normal);
