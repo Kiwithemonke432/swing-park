@@ -244,10 +244,10 @@ wss.on('connection', (ws) => {
       }
       if (r.size >= MAX_PER_ROOM) { send(ws, { t: 'full', why: 'room' }); ws.close(); return; }
       const color = Number.isInteger(msg.color) && msg.color >= 0 && msg.color < 64 ? msg.color : 0;
-      const hat = Number.isInteger(msg.hat) && msg.hat >= 0 && msg.hat < 16 ? msg.hat : 0;
-      const face = Number.isInteger(msg.face) && msg.face >= 0 && msg.face < 16 ? msg.face : 0;
-      const shirt = Number.isInteger(msg.shirt) && msg.shirt >= 0 && msg.shirt < 16 ? msg.shirt : 0;
-      const item = Number.isInteger(msg.item) && msg.item >= 0 && msg.item < 16 ? msg.item : 0;
+      const hat = Number.isInteger(msg.hat) && msg.hat >= 0 && msg.hat < 32 ? msg.hat : 0;
+      const face = Number.isInteger(msg.face) && msg.face >= 0 && msg.face < 32 ? msg.face : 0;
+      const shirt = Number.isInteger(msg.shirt) && msg.shirt >= 0 && msg.shirt < 32 ? msg.shirt : 0;
+      const item = Number.isInteger(msg.item) && msg.item >= 0 && msg.item < 32 ? msg.item : 0;
       me = { id: nextId++, name: cleanText(msg.name, 12, 'Gorilla'), color, hat, face, shirt, item, ws, area: 'lobby', lastP: now, pos: null, mon: 0 };
       room = r;
       roomCode = code;
@@ -267,13 +267,13 @@ wss.on('connection', (ws) => {
       if (!h || !f || !l || !r || !AREAS.has(msg.a)) return;
       const color = Number.isInteger(msg.c) && msg.c >= 0 && msg.c < 64 ? msg.c : me.color;
       me.color = color;
-      const hat = Number.isInteger(msg.hat) && msg.hat >= 0 && msg.hat < 16 ? msg.hat : me.hat;
+      const hat = Number.isInteger(msg.hat) && msg.hat >= 0 && msg.hat < 32 ? msg.hat : me.hat;
       me.hat = hat;
-      const fc = Number.isInteger(msg.fc) && msg.fc >= 0 && msg.fc < 16 ? msg.fc : me.face;
+      const fc = Number.isInteger(msg.fc) && msg.fc >= 0 && msg.fc < 32 ? msg.fc : me.face;
       me.face = fc;
-      const sh = Number.isInteger(msg.sh) && msg.sh >= 0 && msg.sh < 16 ? msg.sh : me.shirt;
+      const sh = Number.isInteger(msg.sh) && msg.sh >= 0 && msg.sh < 32 ? msg.sh : me.shirt;
       me.shirt = sh;
-      const item = Number.isInteger(msg.item) && msg.item >= 0 && msg.item < 16 ? msg.item : me.item;
+      const item = Number.isInteger(msg.item) && msg.item >= 0 && msg.item < 32 ? msg.item : me.item;
       me.item = item;
       const ar = msg.ar ? vec3(msg.ar) : null;
       const wasArea = me.area;
