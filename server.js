@@ -299,6 +299,21 @@ wss.on('connection', (ws) => {
       return;
     }
 
+    // The Money Menu (moderator room): 10 Kiwi Coins to one player, or 5 to everyone else in the room.
+    if (msg.t === 'gift') {
+      if (me.area !== 'mod') return;
+      if (now - (me.lastGift || 0) < 400) return;
+      me.lastGift = now;
+      if (msg.to) {
+        const target = room.get(msg.to);
+        if (!target || target === me) return;
+        send(target.ws, { t: 'gift', by: me.id, n: 10 });
+      } else {
+        for (const c of room.values()) if (c !== me) send(c.ws, { t: 'gift', by: me.id, n: 5 });
+      }
+      return;
+    }
+
     if (msg.t === 'slam') {                    // the Kiwi Hammer: knocks another player back
       if (me.item !== 4 || FIGHT.has(me.area)) return;
       if (now - (me.lastSlam || 0) < 450) return;
