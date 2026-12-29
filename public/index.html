@@ -3596,6 +3596,112 @@ build = modRoom;
   addPortal(10, -12.5, 0, 'LOBBY', 'Back to the lobby', 0xe0b340, 'lobby');
 }
 
+/* ---------- Money Menu (moderator room): a big dollar bill with buttons to give Kiwi Coins ---------- */
+const MNY_W = 7.0, MNY_H = 3.8, MNY_CW = 1400, MNY_CH = 760, MNY_MAX = 7;
+const MNY_GIVE = 10, MNY_GIVE_ALL = 5;                 // coins for one player / for everyone else
+const mnyCanvas = document.createElement('canvas');
+mnyCanvas.width = MNY_CW; mnyCanvas.height = MNY_CH;
+const mnyCtx = mnyCanvas.getContext('2d');
+const mnyTex = new THREE.CanvasTexture(mnyCanvas);
+mnyTex.colorSpace = THREE.SRGBColorSpace;
+const mnyGroup = new THREE.Group();
+mnyGroup.position.set(-9.5, 2.6, -14.8);
+modRoom.group.add(mnyGroup);
+mnyGroup.add(new THREE.Mesh(new THREE.PlaneGeometry(MNY_W, MNY_H), new THREE.MeshBasicMaterial({ map: mnyTex })));
+let mnyRows = [], mnySig = '', mnyFlashKey = null, mnyFlashUntil = 0;
+const mnyV = new THREE.Vector3();
+
+function mnyPlayers() {
+  return [...roster.entries()].map(([id, p]) => ({ id, name: p.name })).sort((a, b) => a.id - b.id).slice(0, MNY_MAX);
+}
+function mnyDraw(players, flashKey) {
+  const g = mnyCtx, W = MNY_CW, H = MNY_CH;
+  const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+  // the bill
+  const bg = g.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, '#c4dcb4'); bg.addColorStop(1, '#a3c993');
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  g.strokeStyle = '#2f6b2a'; g.lineWidth = 14; g.strokeRect(10, 10, W - 20, H - 20);
+  g.lineWidth = 4; g.strokeRect(36, 36, W - 72, H - 72);
+  g.strokeStyle = 'rgba(47,107,42,0.18)'; g.lineWidth = 2;
+  for (let i = 0; i < 40; i++) { g.beginPath(); g.ellipse(1190, 380, 40 + i * 7, 20 + i * 5, 0, 0, Math.PI * 2); g.stroke(); }
+  // a round portrait on the right: a kiwi slice instead of a president
+  g.fillStyle = '#7a5a30'; g.beginPath(); g.arc(1190, 380, 150, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#8fd14a'; g.beginPath(); g.arc(1190, 380, 132, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#eef6c8'; g.beginPath(); g.arc(1190, 380, 42, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#141414';
+  for (let i = 0; i < 20; i++) { const a = i / 20 * Math.PI * 2; g.beginPath(); g.ellipse(1190 + Math.cos(a) * 78, 380 + Math.sin(a) * 78, 6, 10, a, 0, Math.PI * 2); g.fill(); }
+  // corner dollar signs
+  for (const [cx, cy] of [[W - 96, 96], [W - 96, H - 96]]) {
+    g.fillStyle = '#2f6b2a'; g.beginPath(); g.arc(cx, cy, 40, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#dff0d2'; g.font = 'bold 48px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('$', cx, cy + 3);
+  }
+  g.fillStyle = '#1f4d1c'; g.textAlign = 'left'; g.font = 'bold 64px Georgia, serif'; g.textBaseline = 'alphabetic';
+  g.fillText('MONEY MENU', 84, 100);
+  g.font = 'italic 28px Georgia, serif'; g.fillStyle = '#2f6b2a';
+  g.fillText('Kiwi Coins - moderators only', 600, 98);
+  g.textAlign = 'center'; g.fillStyle = '#2f6b2a'; g.font = 'bold 30px Georgia, serif';
+  g.fillText('THE KIWIS CLUB', 1190, 590);
+  // buttons
+  mnyRows = [];
+  const btn = (key, y, h, label, fill, ink) => {
+    const r = { key, x: 84, y, w: 920, h };
+    mnyRows.push(r);
+    g.fillStyle = fill; rr(r.x, r.y, r.w, r.h, 18); g.fill();
+    g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 4; rr(r.x, r.y, r.w, r.h, 18); g.stroke();
+    g.fillStyle = ink; g.textAlign = 'left'; g.textBaseline = 'middle'; g.font = 'bold 38px sans-serif';
+    g.fillText(label, r.x + 30, r.y + r.h / 2 + 2, r.w - 60);
+  };
+  if (players.length === 0) {
+    g.fillStyle = '#2f6b2a'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.font = 'italic 40px Georgia, serif';
+    g.fillText('No one else is in this room yet.', 100, 250);
+  }
+  players.forEach((p, i) => {
+    const sent = flashKey === p.id;
+    btn(p.id, 132 + i * 74, 62, sent ? 'Sent ' + MNY_GIVE + ' coins to ' + p.name + '!' : 'Give ' + MNY_GIVE + ' kiwi coins to: ' + p.name, sent ? '#f2c14e' : '#2f6b2a', sent ? '#2a1c00' : '#ffffff');
+  });
+  const sentAll = flashKey === 'all';
+  btn('all', 650, 76, sentAll ? 'Sent ' + MNY_GIVE_ALL + ' coins to the whole lobby!' : 'Give the whole lobby ' + MNY_GIVE_ALL + ' kiwi coins', sentAll ? '#f2c14e' : '#b8892a', sentAll ? '#2a1c00' : '#ffffff');
+  mnyTex.needsUpdate = true;
+}
+function moneyTick() {
+  if (current !== modRoom) return;
+  const players = mnyPlayers();
+  const flashing = performance.now() < mnyFlashUntil;
+  const sig = players.map((p) => p.id + ':' + p.name).join('|') + '#' + (flashing ? mnyFlashKey : '');
+  if (sig !== mnySig) { mnySig = sig; mnyDraw(players, flashing ? mnyFlashKey : null); }
+}
+function mnyPress(key, h) {
+  pulse(h);
+  if (!(ws && ws.readyState === 1)) return;
+  if (key === 'all') {
+    if (roster.size === 0) { showMessage('NO ONE ELSE IS HERE', 'Nobody to give coins to'); return; }
+    ws.send(JSON.stringify({ t: 'gift', to: 0 }));
+    showMessage('SENT ' + MNY_GIVE_ALL + ' KIWI COINS', 'to everyone else in the room');
+  } else {
+    const p = roster.get(key);
+    if (!p) return;
+    ws.send(JSON.stringify({ t: 'gift', to: key }));
+    showMessage('SENT ' + MNY_GIVE + ' KIWI COINS', 'to ' + p.name);
+  }
+  mnyFlashKey = key; mnyFlashUntil = performance.now() + 900;
+}
+function pokeMoney(h) {
+  if (current !== modRoom || !isStaff()) { h.nearMny = null; return; }
+  mnyV.copy(h.world);
+  mnyGroup.worldToLocal(mnyV);
+  let key = null;
+  if (mnyV.z > -0.12 && mnyV.z < 0.3 && Math.abs(mnyV.x) < MNY_W / 2 && Math.abs(mnyV.y) < MNY_H / 2) {
+    const u = (mnyV.x + MNY_W / 2) / MNY_W * MNY_CW, v = (MNY_H / 2 - mnyV.y) / MNY_H * MNY_CH;
+    const r = mnyRows.find((q) => u >= q.x && u <= q.x + q.w && v >= q.y && v <= q.y + q.h);
+    key = r ? r.key : null;
+  }
+  if (key !== (h.nearMny === undefined ? null : h.nearMny)) {
+    h.nearMny = key;
+    if (key !== null) mnyPress(key, h);
+  }
+}
+
 // The big kiwi on the Kiwis Club signs is the way in (only with the Kiwi Cannon in your hand).
 const KIWI_DOORS = [new THREE.Vector3(-5.72, 5.7, -19.3), new THREE.Vector3(5.72, 5.7, 19.3)];
 const kiwiRings = KIWI_DOORS.map((p, i) => {
@@ -3916,7 +4022,7 @@ function enterArea(a, at) {
   vel.set(0, 0, 0);
   samples.length = 0;
   wasTouching = false;
-  for (const h of hands) { h.touching = false; h.hasPrev = false; h.nearIdx = -1; h.nearKey = -1; h.nearShop = -1; h.nearOG = false; }
+  for (const h of hands) { h.touching = false; h.hasPrev = false; h.nearIdx = -1; h.nearKey = -1; h.nearShop = -1; h.nearOG = false; h.nearMny = null; }
   portalCooldown = 1;
   runStart = null;
   zip.state = 'ready'; zip.s = 0; zipPlace();
@@ -4018,6 +4124,7 @@ function step(dt) {
     pokeWardrobe(h);
     pokeShop(h);
     pokeOG(h);
+    pokeMoney(h);
     pokeModRoom(h);
 
     let touching = contact(h.world, HAND_RADIUS, h.normal);
@@ -5014,6 +5121,12 @@ function onNetMessage(m) {
     setScores(m.scores);
   } else if (m.t === 'duel') {
     onDuelMessage(m);
+  } else if (m.t === 'gift') {                       // a moderator sent you Kiwi Coins
+    const n = Math.min(10, Math.max(0, m.n | 0));
+    if (n > 0) {
+      addCoins(n);
+      showMessage('YOU GOT ' + n + ' KIWI COINS!', 'From ' + ((roster.get(m.by) || {}).name || 'a moderator'));
+    }
   } else if (m.t === 'grab') {
     onGrabMessage(m);
   } else if (m.t === 'slam') {
@@ -5446,6 +5559,7 @@ renderer.setAnimationLoop(() => {
   snowTick(dt);
   itemTick(dt);
   flashTick();
+  moneyTick();
   rcTick(dt);
   staffTick(dt, presenting);
   hammerTick(dt);
