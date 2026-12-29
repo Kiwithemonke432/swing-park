@@ -1261,6 +1261,14 @@ function win(pz) {
   }
   runLocked = true;
   addCoins(COIN_REWARD.onlyup);
+  const TROPHY = HATS.findIndex((x) => x.name === 'Only Up trophy');
+  if (TROPHY > 0 && !ownedHats.has(TROPHY)) {          // first time at the top: you earn the trophy badge
+    ownedHats.add(TROPHY);
+    saveCosmetics();
+    refreshWardrobe();
+    if (shirtIndex === 0) selectHat(TROPHY);            // wear it if you had no shirt on
+    sub += ' - you earned the Only Up trophy badge! It is under SHIRT in your Wardrobe';
+  }
   showMessage('YOU REACHED THE TOP!', sub, '+' + COIN_REWARD.onlyup + ' Kiwi Coins');
   burst(pz.pos);
   pulse(hands[0]);
@@ -1648,6 +1656,41 @@ function buildOGBadgeShow() {                      // for display: just the plaq
   return g;
 }
 
+// Only Up trophy badge: a little gold trophy on a round navy badge. You earn it by reaching the top of Only Up.
+let trophyCanvasCache = null;
+function trophyCanvas() {
+  if (trophyCanvasCache) return trophyCanvasCache;
+  const c = trophyCanvasCache = document.createElement('canvas');
+  c.width = 300; c.height = 300;
+  const g = c.getContext('2d');
+  g.fillStyle = '#e9b930'; g.beginPath(); g.arc(150, 150, 146, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#17233f'; g.beginPath(); g.arc(150, 150, 124, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#f5cf4a'; g.strokeStyle = '#f5cf4a'; g.lineWidth = 14; g.lineJoin = 'round'; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(98, 78); g.lineTo(202, 78); g.lineTo(190, 140); g.quadraticCurveTo(150, 190, 110, 140); g.closePath(); g.fill();   // cup
+  g.beginPath(); g.moveTo(98, 92); g.quadraticCurveTo(60, 92, 66, 124); g.quadraticCurveTo(72, 146, 106, 142); g.stroke();                  // handles
+  g.beginPath(); g.moveTo(202, 92); g.quadraticCurveTo(240, 92, 234, 124); g.quadraticCurveTo(228, 146, 194, 142); g.stroke();
+  g.fillRect(140, 166, 20, 34);                                                                                                        // stem
+  g.beginPath(); g.moveTo(108, 218); g.lineTo(192, 218); g.lineTo(184, 198); g.lineTo(116, 198); g.closePath(); g.fill();                  // base
+  g.fillStyle = '#17233f'; g.beginPath();                                                                                              // star on the cup
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 11 : 26; g.lineTo(150 + Math.cos(a) * r, 108 + Math.sin(a) * r); }
+  g.closePath(); g.fill();
+  return c;
+}
+function buildTrophyBadge() {                      // as worn: up on the chest, same spot as the OG badge
+  const g = new THREE.Group();
+  const pr = printPlane(0.13, 0.13, trophyCanvas());
+  pr.position.set(-0.12, 0.05, 0.208);
+  pr.rotation.order = 'YXZ';
+  pr.rotation.y = -0.31; pr.rotation.x = -0.07;
+  g.add(pr);
+  return g;
+}
+function buildTrophyShow() {
+  const g = new THREE.Group();
+  g.add(printPlane(0.16, 0.16, trophyCanvas()));
+  return g;
+}
+
 // Smiley mask: a round yellow face with two oval eyes and a big smile.
 const smileYellowMat = new THREE.MeshLambertMaterial({ color: 0xf3cf0a, emissive: 0x8a7400 });
 const smileDiscGeo = new THREE.CylinderGeometry(1, 1, 1, 36);
@@ -1763,6 +1806,7 @@ const HATS = [
   { name: 'Kiwis Club cap', build: buildKiwiCap, price: 20 },
   { name: 'I Love Kiwi shirt', build: buildKiwiShirt, showY: 1.0, price: 25, cat: 'shirt' },
   { name: 'OG badge', build: buildOGBadge, show: buildOGBadgeShow, showY: 1.0, cat: 'shirt' },   // free: unlocked at the stand in the lobby
+  { name: 'Only Up trophy', build: buildTrophyBadge, show: buildTrophyShow, showY: 1.0, cat: 'shirt' },   // earned: reach the top of Only Up
 ];
 
 // A low-poly gorilla: head, floating torso, long arms, big fists.
@@ -2448,6 +2492,175 @@ try {
 } catch (e) { /* none */ }
 selectHat(savedHat);
 
+/* ---------- Shop holdables: flashlight, sparkler, kiwi, flag ---------- */
+const ownedItems = new Set();
+try { for (const n of JSON.parse(localStorage.getItem('swing-park-items') || '[]')) if (Number.isInteger(n)) ownedItems.add(n); } catch (e) { /* none yet */ }
+function saveItems() { try { localStorage.setItem('swing-park-items', JSON.stringify([...ownedItems])); } catch (e) { /* optional */ } }
+
+// Animated items register a small update function. It runs only while the item is in the scene and visible.
+const itemTickers = new Set();
+const itemClock = { t: 0 };
+function liveInScene(o) {
+  for (let p = o; p; p = p.parent) { if (!p.visible) return false; if (p === scene) return true; }
+  return false;
+}
+function addTicker(g, fn) {
+  const t = (dt) => { if (!g.parent) { itemTickers.delete(t); return; } if (liveInScene(g)) fn(dt, itemClock.t); };
+  itemTickers.add(t);
+}
+function itemTick(dt) {
+  itemClock.t += dt;
+  for (const t of itemTickers) t(dt);
+}
+
+// Flashlight: a real light. One spotlight lives in the scene for the whole game and moves to whoever holds a flashlight.
+const FLASHLIGHT = 5, SPARKLER = 6, KIWI = 7, FLAG = 8;
+function buildFlashlight() {
+  const g = new THREE.Group();
+  const grey = material(0x3a3f4a), steel = material(0x8d95a3);
+  const body = part(unitCyl, grey, g, 0, 0, 0.0, 0.026, 0.16, 0.026); body.rotation.x = Math.PI / 2;
+  const head = part(unitCyl, steel, g, 0, 0, -0.12, 0.042, 0.07, 0.042); head.rotation.x = Math.PI / 2;
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.036, 16), new THREE.MeshBasicMaterial({ color: 0xfff6cc }));
+  lens.position.z = -0.157; lens.rotation.y = Math.PI;
+  g.add(lens);
+  const beam = new THREE.Mesh(new THREE.ConeGeometry(0.75, 3.2, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff2c4, transparent: true, opacity: 0.09, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  beam.rotation.x = Math.PI / 2;
+  beam.position.z = -0.16 - 1.6;
+  g.add(beam);
+  return g;
+}
+const flashLight = new THREE.SpotLight(0xfff0cc, 0, 30, 0.42, 0.6, 1.5);
+scene.add(flashLight, flashLight.target);
+const flashPos = new THREE.Vector3(), flashDir = new THREE.Vector3();
+function flashTick() {
+  let on = false;
+  if (itemIndex === FLASHLIGHT && !monsterOn) {
+    flashPos.copy(pHand.right); flashDir.copy(myAim); on = true;
+  } else {
+    for (const r of remotes.values()) {
+      if (r.item === FLASHLIGHT && r.area === current.id && r.hands && !r.mon) { flashPos.copy(r.hands.right); flashDir.copy(r.aim); on = true; break; }
+    }
+  }
+  flashLight.intensity = on ? 55 : 0;
+  if (!on) return;
+  flashDir.normalize();
+  flashLight.position.copy(flashPos).addScaledVector(flashDir, 0.2);
+  flashLight.target.position.copy(flashPos).addScaledVector(flashDir, 5);
+}
+
+// Sparkler: a thin wire with a hot tip that throws sparks.
+function buildSparkler() {
+  const g = new THREE.Group();
+  part(unitCyl, material(0x7b7f88), g, 0, 0.17, 0, 0.007, 0.34, 0.007);
+  part(unitCyl, material(0x2c2c30), g, 0, 0.30, 0, 0.011, 0.12, 0.011);
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.02, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffe9a0, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
+  tip.position.y = 0.355;
+  g.add(tip);
+  const N = 46;
+  const pos = new Float32Array(N * 3), vel = new Float32Array(N * 3), age = new Float32Array(N), life = new Float32Array(N);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffd36a, size: 0.022, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
+  pts.frustumCulled = false;
+  g.add(pts);
+  const spawn = (i) => {
+    pos[i * 3] = 0; pos[i * 3 + 1] = 0.355; pos[i * 3 + 2] = 0;
+    const a = Math.random() * 6.283, up = Math.random() * 0.9 + 0.1, sp = 0.35 + Math.random() * 0.7;
+    vel[i * 3] = Math.cos(a) * sp * (1 - up * 0.4); vel[i * 3 + 1] = up * sp; vel[i * 3 + 2] = Math.sin(a) * sp * (1 - up * 0.4);
+    life[i] = 0.3 + Math.random() * 0.4; age[i] = 0;
+  };
+  for (let i = 0; i < N; i++) { spawn(i); age[i] = Math.random() * life[i]; }
+  addTicker(g, (dt, t) => {
+    for (let i = 0; i < N; i++) {
+      age[i] += dt;
+      if (age[i] > life[i]) { spawn(i); continue; }
+      vel[i * 3 + 1] -= 1.6 * dt;
+      pos[i * 3] += vel[i * 3] * dt; pos[i * 3 + 1] += vel[i * 3 + 1] * dt; pos[i * 3 + 2] += vel[i * 3 + 2] * dt;
+    }
+    geo.attributes.position.needsUpdate = true;
+    tip.scale.setScalar(0.85 + Math.random() * 0.5);
+  });
+  return g;
+}
+
+// Kiwi: half a kiwi fruit, fuzzy brown outside and green with seeds inside.
+function buildKiwiFruit() {
+  const g = new THREE.Group();
+  const skin = material(0x8a6234), flesh = material(0x7cc43f), core = material(0xe9f2c4), seed = material(0x141414);
+  const shell = part(unitSphere, skin, g, 0, 0.07, 0, 0.1, 0.085, 0.1);
+  const cut = part(unitCyl, flesh, g, 0, 0.135, 0, 0.088, 0.012, 0.088);
+  part(unitCyl, core, g, 0, 0.1425, 0, 0.034, 0.006, 0.034);
+  for (let i = 0; i < 16; i++) {
+    const a = i / 16 * Math.PI * 2;
+    part(unitSphere, seed, g, Math.cos(a) * 0.052, 0.147, Math.sin(a) * 0.052, 0.006, 0.003, 0.006);
+  }
+  for (let i = 0; i < 12; i++) {                               // pale lines out from the middle
+    const a = i / 12 * Math.PI * 2;
+    const ray = part(unitBox, core, g, Math.cos(a) * 0.055, 0.1425, Math.sin(a) * 0.055, 0.05, 0.003, 0.004);
+    ray.rotation.y = -a;
+  }
+  return g;
+}
+
+// Flag: a Kiwi's Club flag that waves.
+let flagTex = null;
+function flagTexture() {
+  if (flagTex) return flagTex;
+  const c = document.createElement('canvas');
+  c.width = 384; c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#3a9a2a'; g.fillRect(0, 0, 384, 256);
+  g.strokeStyle = '#e9f5d0'; g.lineWidth = 10; g.strokeRect(8, 8, 368, 240);
+  g.fillStyle = '#7a5a30'; g.beginPath(); g.arc(98, 128, 62, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#8fd14a'; g.beginPath(); g.arc(98, 128, 54, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#eef6c8'; g.beginPath(); g.arc(98, 128, 18, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#141414';
+  for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2; g.beginPath(); g.ellipse(98 + Math.cos(a) * 32, 128 + Math.sin(a) * 32, 3, 5, a, 0, Math.PI * 2); g.fill(); }
+  g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.font = 'italic 900 52px Georgia, serif';
+  g.fillText("Kiwi's", 272, 118); g.fillText('Club', 272, 176);
+  flagTex = new THREE.CanvasTexture(c);
+  flagTex.colorSpace = THREE.SRGBColorSpace;
+  return flagTex;
+}
+function buildFlag() {
+  const g = new THREE.Group();
+  part(unitCyl, material(0x6b4a2c), g, 0, 0.3, 0, 0.011, 0.6, 0.011);
+  part(unitSphere, material(0xe9b930), g, 0, 0.615, 0, 0.022, 0.022, 0.022);
+  const W = 0.27, H = 0.18;
+  const geo = new THREE.PlaneGeometry(W, H, 12, 4);
+  geo.translate(W / 2, 0, 0);
+  const base = geo.attributes.position.array.slice();
+  const cloth = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: flagTexture(), side: THREE.DoubleSide }));
+  cloth.position.set(0.011, 0.5, 0);
+  g.add(cloth);
+  const p = geo.attributes.position;
+  addTicker(g, (dt, t) => {
+    for (let i = 0; i < p.count; i++) {
+      const x = base[i * 3], k = x / W;
+      p.setZ(i, Math.sin(x * 22 - t * 7) * 0.02 * k);
+      p.setY(i, base[i * 3 + 1] + Math.sin(x * 15 - t * 5) * 0.006 * k);
+    }
+    p.needsUpdate = true;
+  });
+  return g;
+}
+
+// Add new items to the end. `locked` says when it cannot be used yet.
+const ITEMS = [
+  { name: 'No item', build: null },
+  { name: 'Moon', build: buildMoonItem, locked: () => !moonUnlocked },
+  { name: 'Kiwi Cannon', build: buildCannon, locked: () => !cannonUnlocked },
+  { name: 'Candy Cane', build: buildCandyCane },
+  { name: 'Kiwi Hammer', build: buildHammer, locked: () => !hammerUnlocked, showScale: 0.9 },
+  // For sale in Kiwi's Cosmetics: locked until you buy them
+  { name: 'Flashlight', build: buildFlashlight, price: 30, locked: () => !ownedItems.has(FLASHLIGHT), showScale: 1.6 },
+  { name: 'Sparkler', build: buildSparkler, price: 25, locked: () => !ownedItems.has(SPARKLER), showScale: 1.6 },
+  { name: 'Kiwi', build: buildKiwiFruit, price: 15, locked: () => !ownedItems.has(KIWI), showScale: 1.8 },
+  { name: 'Flag', build: buildFlag, price: 15, locked: () => !ownedItems.has(FLAG), showScale: 1.4 },
+];
+const HAMMER = 4;
+let itemIndex = 0;
+
 /* ---------- Kiwi's Cosmetics (the store) ---------- */
 const store = makeArea('store', new THREE.Vector3(0, 0, 1), 0x2a2d36);
 const STORE_MX = -8, STORE_MZ = -1;      // the store's mirror is in the left wall: x of its glass, and its center z
@@ -2539,15 +2752,17 @@ build = store;
     solid(sgn * 2.0, sgn * 2.5, SHELF_Z1 - 0.04, SHELF_Z1 + 0.04, 2.5);
   }
   const forSale = [];
-  HATS.forEach((hh, k) => { if (hh.price > 0 && hh.build) forSale.push(k); });
-  forSale.slice(0, 30).forEach((k, i) => {
-    const hh = HATS[k];
+  HATS.forEach((hh, k) => { if (hh.price > 0 && hh.build) forSale.push({ kind: 'hat', k, def: hh }); });
+  ITEMS.forEach((it, k) => { if (it.price > 0 && it.build) forSale.push({ kind: 'item', k, def: it }); });
+  forSale.slice(0, 30).forEach((prod, i) => {
+    const hh = prod.def, k = prod.k, isItem = prod.kind === 'item';
     const sgn = i % 2 ? 1 : -1, j = Math.floor(i / 2);
     const tier = [1, 0, 2][Math.floor(j / 5)], col = j % 5;        // fills the middle board first
     const z = SHELF_Z0 - 0.5 - col * 0.8, top = 0.73 + tier * 0.7;
     const model = hh.build();
-    model.scale.setScalar(1.25);
-    model.position.set(sgn * 2.25, top + (hh.showY ? hh.showY - 0.8 : -0.06), z);
+    model.scale.setScalar(isItem ? (hh.showScale || 1.4) * 0.8 : 1.25);
+    if (isItem) { model.position.set(sgn * 2.25, top + 0.1, z); model.rotation.y = sgn * Math.PI / 2; }   // held items point out into the aisle
+    else model.position.set(sgn * 2.25, top + (hh.showY ? hh.showY - 0.8 : -0.06), z);
     grp.add(model);
     const c = document.createElement('canvas');
     c.width = 256; c.height = 96;
@@ -2559,13 +2774,14 @@ build = store;
     label.rotation.y = -sgn * Math.PI / 2;
     grp.add(label);
     const slot = {
-      k, model, pos: model.position.clone().add(new THREE.Vector3(-sgn * 0.12, 0.18, 0)),
+      kind: prod.kind, k, def: hh, model, pos: model.position.clone().add(new THREE.Vector3(-sgn * 0.12, isItem ? 0.25 : 0.18, 0)),
+      owned: () => (isItem ? ownedItems.has(k) : ownedHats.has(k)),
       draw() {
         g.fillStyle = '#141a2b'; g.fillRect(0, 0, 256, 96);
         g.textAlign = 'center'; g.textBaseline = 'middle';
         g.fillStyle = '#eef1f6'; g.font = 'bold 32px sans-serif';
         g.fillText(hh.name, 128, 32, 240);
-        const own = ownedHats.has(k);
+        const own = slot.owned();
         g.fillStyle = own ? '#7dff6a' : '#f2c14e'; g.font = 'bold 34px sans-serif';
         g.fillText(own ? 'OWNED' : hh.price + ' coins', 128, 72, 240);
         tex.needsUpdate = true;
@@ -2581,31 +2797,41 @@ build = store;
 }
 refreshCoins();
 
-// Touch a hat to try it on and see its price; touch it again to buy it.
+// Touch something to try it on and see its price; touch it again to buy it.
 function touchShopItem(i, h) {
-  const s = shopSlots[i], hat = HATS[s.k];
+  const s = shopSlots[i], thing = s.def, isItem = s.kind === 'item';
   pulse(h);
-  if (ownedHats.has(s.k)) {
-    previewHat(s.k);
+  const preview = () => { if (isItem) storeBuddy.setItem(s.k); else previewHat(s.k); };
+  if (s.owned()) {
+    preview();
     shopPick = -1;
-    showMessage(hat.name, 'You already own this');
+    showMessage(thing.name, 'You already own this');
     return;
   }
-  const need = hat.price - kiwiCoins;
+  const need = thing.price - kiwiCoins;
   if (shopPick === i && shopPickT > 0) {
     if (need > 0) {
       showMessage('NOT ENOUGH COINS', 'You need ' + need + ' more Kiwi Coins');
       return;
     }
-    kiwiCoins -= hat.price;
-    ownedHats.add(s.k);
-    saveCosmetics();
-    refreshCoins();
-    refreshWardrobe();
-    selectHat(s.k);
+    kiwiCoins -= thing.price;
+    if (isItem) {
+      ownedItems.add(s.k);
+      saveItems();
+      saveCosmetics();
+      refreshCoins();
+      refreshItems();
+      selectItem(s.k);
+    } else {
+      ownedHats.add(s.k);
+      saveCosmetics();
+      refreshCoins();
+      refreshWardrobe();
+      selectHat(s.k);
+    }
     for (const sl of shopSlots) sl.draw();
     shopPick = -1;
-    showMessage('YOU BOUGHT THE ' + hat.name.toUpperCase() + '!', 'It is in your Wardrobe now');
+    showMessage('YOU BOUGHT THE ' + thing.name.toUpperCase() + '!', isItem ? 'Find it under HOLDABLE in your Wardrobe' : 'It is in your Wardrobe now');
     burst(s.pos);
     pulse(hands[0]);
     pulse(hands[1]);
@@ -2613,8 +2839,8 @@ function touchShopItem(i, h) {
   }
   shopPick = i;
   shopPickT = 6;
-  previewHat(s.k);
-  showMessage(hat.name + ' - ' + hat.price + ' coins', need > 0 ? 'You need ' + need + ' more coins' : 'Touch it again to buy');
+  preview();
+  showMessage(thing.name + ' - ' + thing.price + ' coins', need > 0 ? 'You need ' + need + ' more coins' : 'Touch it again to buy');
 }
 
 function pokeShop(h) {
@@ -2900,16 +3126,6 @@ function buildHammer() {
   return g;
 }
 
-// Add new items to the end. `locked` says when it cannot be used yet.
-const ITEMS = [
-  { name: 'No item', build: null },
-  { name: 'Moon', build: buildMoonItem, locked: () => !moonUnlocked },
-  { name: 'Kiwi Cannon', build: buildCannon, locked: () => !cannonUnlocked },
-  { name: 'Candy Cane', build: buildCandyCane },
-  { name: 'Kiwi Hammer', build: buildHammer, locked: () => !hammerUnlocked, showScale: 0.9 },
-];
-const HAMMER = 4;
-let itemIndex = 0;
 
 const itemX = ITEMS.map((it, k) => (k - (ITEMS.length - 1) / 2) * 0.52);
 const CANNON = 2;                                  // its place in ITEMS
@@ -5228,6 +5444,8 @@ renderer.setAnimationLoop(() => {
   netTick(dt, presenting);
   duelTick(dt, presenting);
   snowTick(dt);
+  itemTick(dt);
+  flashTick();
   rcTick(dt);
   staffTick(dt, presenting);
   hammerTick(dt);
