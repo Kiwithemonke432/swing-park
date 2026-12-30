@@ -97,7 +97,7 @@ function addScore(mode, name, ms) {
   return list.some((e) => e.n === name && e.ms === ms);
 }
 
-const AREAS = new Set(['lobby', 'park', 'onlyup', 'zerog', 'duel', 'snow', 'pvp', 'store', 'mod']);
+const AREAS = new Set(['lobby', 'park', 'onlyup', 'zerog', 'duel', 'snow', 'pvp', 'store', 'mod', 'mall']);
 const FIGHT = new Set(['duel', 'snow']);   // arenas with a match: normal PVP and the Snowball Fight
 
 // ---------- Duel matches ----------
