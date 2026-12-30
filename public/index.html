@@ -3030,7 +3030,7 @@ const mall = makeArea('mall', new THREE.Vector3(27, 0, 0), 0xdfe3ea);
     const L = 9, rise = 4.6, ang = Math.atan2(rise, L), len = Math.hypot(L, rise);
     const eg = new THREE.Group(); eg.position.set(sx, 0, sz); grp.add(eg);
     const slope = new THREE.Group(); slope.rotation.z = dirX * ang; slope.scale.x = dirX; eg.add(slope);
-    slope.scale.x = 1; slope.rotation.z = dirX > 0 ? ang : Math.PI - ang; slope.rotation.y = dirX > 0 ? 0 : Math.PI; slope.rotation.z = ang;
+    slope.scale.x = 1; slope.rotation.z = dirX > 0 ? ang : Math.PI - ang; slope.rotation.z = ang;
     if (dirX < 0) { eg.rotation.y = Math.PI; }
     const bed = new THREE.Mesh(new THREE.BoxGeometry(len, 0.3, 1.1), new THREE.MeshPhongMaterial({ map: stepTex, specular: 0x333333, shininess: 20 }));
     bed.position.set(len / 2, 0.2, 0); slope.add(bed);
