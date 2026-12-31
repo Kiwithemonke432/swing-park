@@ -284,7 +284,17 @@ wss.on('connection', (ws) => {
       const mn = msg.mn ? 1 : 0;
       me.mon = mn;
       if (wasArea !== msg.a && (FIGHT.has(wasArea) || FIGHT.has(msg.a))) duelChanged(room, me.id);
-      broadcast(room, { t: 'p', id: me.id, a: msg.a, c: color, hat, fc, sh, item, h, f, l, r, ar: ar || undefined, tl: !!msg.tl, tr: !!msg.tr, tt, mn }, me.id);
+      broadcast(room, { t: 'p', id: me.id, a: msg.a, c: color, hat, fc, sh, item, h, f, l, r, ar: ar || undefined, tl: !!msg.tl, tr: !!msg.tr, tt, mn, lz: msg.lz ? 1 : 0 }, me.id);
+      return;
+    }
+
+    // Laser eyes: a moderator's beam hit this player, who resets their own look.
+    if (msg.t === 'laser') {
+      if (now - (me.lastLaser || 0) < 400) return;
+      me.lastLaser = now;
+      const target = room.get(msg.to);
+      if (!target || target === me) return;
+      send(target.ws, { t: 'laser', by: me.id });
       return;
     }
 
