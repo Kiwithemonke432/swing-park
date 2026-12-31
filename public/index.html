@@ -1071,6 +1071,39 @@ function buildSkin(kind, w, h, d, tint, seed) {
       s.add('sph', Math.cos(a) * m * 0.29, T + 0.02, Math.sin(a) * m * 0.29, 0.035, 0.012, 0.025, 0x151515, 0, -a, 0);
     }
     hang(0x7a5a36, 0.45);
+  } else if (kind === 'ice') {
+    s.add('box', 0, 0, 0, w, h, d, 0x9fd3ee);
+    s.add('box', 0, T - 0.02, 0, w, 0.06, d, 0xe4f6ff);
+    s.add('box', 0, -h * 0.3, 0, w + 0.03, h * 0.25, d + 0.03, 0x7fbfe3);
+    const ic = m * 0.5;
+    for (const [fx, fz] of [[-0.3, -0.3], [0.3, 0.2], [0, 0.35], [-0.25, 0.3]]) s.add('cone', fx * w, -T - ic * 0.4, fz * d, 0.12, ic * (0.6 + rnd() * 0.6), 0.12, 0xb9e3f8, Math.PI);
+    s.add('sph', -w * 0.2, T + 0.02, d * 0.15, 0.2, 0.05, 0.16, 0xffffff);
+  } else if (kind === 'magma') {
+    s.add('box', 0, 0, 0, w, h, d, 0x2c2429);
+    s.add('box', 0, T - 0.02, 0, w, 0.06, d, 0x3a2f35);
+    s.add('box', 0, T + 0.013, 0, w * 0.8, 0.03, 0.1, 0xff7a1a);
+    s.add('box', 0, T + 0.013, 0, 0.1, 0.03, d * 0.8, 0xff9a2e);
+    s.add('box', w * 0.2, T + 0.013, d * 0.2, w * 0.35, 0.03, 0.07, 0xffc24a, 0, 0.7, 0);
+    s.add('box', 0, -h * 0.3, 0, w + 0.03, 0.06, d + 0.03, 0xff6a14);
+    hang(0x1f1a1d, 0.5);
+  } else if (kind === 'gear') {
+    s.add('box', 0, 0, 0, w, h, d, 0x6a707a);
+    const n = Math.max(3, Math.round(w / 0.4));
+    for (let k = 0; k < n; k++) s.add('box', -w / 2 + (k + 0.5) * w / n, T + 0.008, 0, w / n * 0.5, 0.025, d * 0.9, k % 2 ? 0x1f2227 : 0xf2c230);
+    for (const sx of [-1, 1]) {
+      s.add('cyl', sx * (w / 2 + 0.04), -h * 0.1, 0, Math.max(0.2, h * 0.9), 0.1, Math.max(0.2, h * 0.9), 0x4a4f58, 0, 0, Math.PI / 2);
+      s.add('cyl', sx * (w / 2 + 0.1), -h * 0.1, 0, Math.max(0.1, h * 0.4), 0.06, Math.max(0.1, h * 0.4), 0xb7bcc6, 0, 0, Math.PI / 2);
+    }
+    for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) s.add('sph', a * (w / 2 - 0.08), T + 0.01, b * (d / 2 - 0.08), 0.04, 0.025, 0.04, 0xcfd3da);
+  } else if (kind === 'crystal') {
+    s.add('box', 0, 0, 0, w, h, d, 0x3b3550);
+    s.add('box', 0, T - 0.02, 0, w, 0.06, d, 0x4b4468);
+    const cols = [0xb48cff, 0xff7ad9, 0x7ad8ff];
+    for (let k = 0; k < 6; k++) {
+      const a = rnd() * 6.28, rr = 0.42 * Math.min(w, d) * (0.5 + rnd() * 0.5), hh = 0.18 + rnd() * 0.3;
+      s.add('cone', Math.cos(a) * rr, T + 0.03 + hh / 2, Math.sin(a) * rr, 0.07, hh, 0.07, cols[k % 3]);
+    }
+    hang(0x3b3550, 0.45);
   } else if (kind === 'planks') {
     s.add('box', 0, -0.03, 0, w, h - 0.06, d, 0x6e4a2a);
     const n = Math.max(2, Math.min(9, Math.ceil(d / 0.5)));
@@ -1223,6 +1256,7 @@ const SKIN_KINDS = [
   const topX = CX + Math.cos(ang) * R, topZ = CZ + Math.sin(ang) * R;
   addBox(topX, y - 0.4, topZ, 7, 0.8, 7, 0xf2c14e);
   addPortal(topX + 2.7, topZ, -Math.PI / 2, 'LOBBY', 'Back to the hub', 0x4e8ed6, 'lobby', y);
+  addPortal(topX - 2.7, topZ, Math.PI / 2, 'LEVEL 2', 'A harder tower', 0xb07cc6, 'onlyup2', y);
 
   const gold = new THREE.MeshLambertMaterial({ color: 0xffc83d, emissive: 0x7a5200 });
   const trophy = new THREE.Group();
@@ -1268,9 +1302,152 @@ function win(pz) {
     saveCosmetics();
     refreshWardrobe();
     if (shirtIndex === 0) selectHat(TROPHY);            // wear it if you had no shirt on
-    sub += ' - you earned the Only Up trophy badge! It is under SHIRT in your Wardrobe';
+    sub += ' | Trophy badge earned! (SHIRT tab)';
   }
-  showMessage('YOU REACHED THE TOP!', sub, '+' + COIN_REWARD.onlyup + ' Kiwi Coins');
+  showMessage('YOU REACHED THE TOP!', sub + ' | Level 2 portal is up here', '+' + COIN_REWARD.onlyup + ' Kiwi Coins');
+  burst(pz.pos);
+  pulse(hands[0]);
+  pulse(hands[1]);
+  pz.cooldown = 10;
+}
+
+
+/* ---------- Only Up 2: a harder tower with different platforms ---------- */
+const onlyUp2 = makeArea('onlyup2', new THREE.Vector3(0, 0, 0), 0x1b1636);
+build = onlyUp2;
+{
+  const grp = onlyUp2.group;
+  // dark ground
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#2a2447'; g.fillRect(0, 0, 128, 128);
+  g.fillStyle = '#322b55'; g.fillRect(0, 0, 64, 64); g.fillRect(64, 64, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(100, 100);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshLambertMaterial({ map: tex }));
+  ground.rotation.x = -Math.PI / 2;
+  grp.add(ground);
+  onlyUp2.boxes.push({ min: new THREE.Vector3(-100, -5, -100), max: new THREE.Vector3(100, 0, 100) });
+
+  // stars
+  const starPos = [];
+  for (let i = 0; i < 400; i++) {
+    const a = Math.random() * Math.PI * 2, e = Math.acos(Math.random() * 0.95 + 0.05), r = 140;
+    starPos.push(Math.cos(a) * Math.sin(e) * r, Math.cos(e) * r + 5, Math.sin(a) * Math.sin(e) * r - 20);
+  }
+  const sg = new THREE.BufferGeometry();
+  sg.setAttribute('position', new THREE.Float32BufferAttribute(starPos, 3));
+  grp.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 0.9, sizeAttenuation: true, fog: false })));
+
+  // sign at the start
+  const sc = document.createElement('canvas');
+  sc.width = 512; sc.height = 256;
+  const sx = sc.getContext('2d');
+  sx.fillStyle = '#150f2b'; sx.fillRect(0, 0, 512, 256);
+  sx.fillStyle = '#c9a6ff'; sx.font = 'bold 56px sans-serif'; sx.textAlign = 'center';
+  sx.fillText('ONLY UP 2', 256, 90);
+  sx.fillStyle = '#eef1f6'; sx.font = '28px sans-serif';
+  sx.fillText('Smaller. Higher. Harder.', 256, 150);
+  sx.fillText('Reach the top for a trophy hat', 256, 190, 480);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(2, 1), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sc) }));
+  sign.position.set(-2.8, 1.8, -1.8);
+  sign.rotation.y = 1.0;
+  grp.add(sign);
+  addPortal(4.5, -1, -1.3, 'LOBBY', 'Back to the hub', 0x4e8ed6, 'lobby');
+
+  // the course: a spiral the other way round, with smaller platforms, bigger gaps and more moving ones
+  const KINDS = [
+    ['ice', 'gear', 'crystal', 'magma'],
+    ['gear', 'magma', 'ice', 'crystal'],
+    ['crystal', 'ice', 'magma', 'gear'],
+    ['magma', 'crystal', 'gear', 'ice'],
+  ];
+  const CX = 0, CZ = -22, R = 15, N = 40;
+  let ang = Math.PI / 2, y = 0.9;
+  const hue = new THREE.Color();
+  for (let i = 0; i < N; i++) {
+    const t = i / (N - 1);
+    if (i > 0) {
+      const d = 4.8 + 1.0 * t;
+      ang -= 2 * Math.asin(Math.min(1, d / (2 * R)));
+      y += 1.2 + 0.8 * t;
+    }
+    const x = CX + Math.cos(ang) * R, z = CZ + Math.sin(ang) * R;
+    const rest = i > 0 && i % 10 === 0;
+    const moving = !rest && i % 5 === 4;
+    const vertical = moving && (i % 10 === 9);
+    const w = 2.7 - 1.1 * t;
+    let sxz = w, szz = w, th = 0.7;
+    if (rest) { sxz = szz = 4.4; th = 0.6; }
+    else if (moving) { sxz = szz = 2.4; th = 0.5; }
+    else if (i % 4 === 1) th = 1.4;
+    else if (i % 4 === 2) { sxz = w * 1.5; szz = w * 0.65; }
+    else if (i % 4 === 3) th = 0.3;
+    const color = rest ? 0x8a6bd6 : hue.setHSL(0.5 + t * 0.45, 0.6, 0.62).getHex();
+    const p = addBox(x, y - th / 2, z, sxz, th, szz, color);
+    const kind = rest ? 'crystal' : moving ? 'gear' : KINDS[Math.floor(i / 10)][i % 4];
+    p.mesh.material = skinHidden;
+    p.mesh.add(buildSkin(kind, sxz, th, szz, color, i + 100));
+    if (moving) {
+      onlyUp2.movers.push({
+        mesh: p.mesh, box: p.box, size: p.size,
+        base: p.mesh.position.clone(),
+        axis: vertical ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(-Math.sin(ang), 0, Math.cos(ang)),
+        amp: vertical ? 1.1 : 1.5, speed: 1.3, phase: i, delta: new THREE.Vector3(),
+      });
+    }
+  }
+
+  // top platform, a way home, and the trophy
+  ang -= 2 * Math.asin(5.2 / (2 * R));
+  y += 1.8;
+  const topX = CX + Math.cos(ang) * R, topZ = CZ + Math.sin(ang) * R;
+  addBox(topX, y - 0.4, topZ, 7, 0.8, 7, 0x8a5cf0);
+  addPortal(topX + 2.7, topZ, -Math.PI / 2, 'LOBBY', 'Back to the hub', 0x4e8ed6, 'lobby', y);
+  addPortal(topX - 2.7, topZ, Math.PI / 2, 'LEVEL 1', 'Play the first tower', 0xb07cc6, 'onlyup', y);
+
+  const gold = new THREE.MeshLambertMaterial({ color: 0xffc83d, emissive: 0x7a5200 });
+  const trophy = new THREE.Group();
+  const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.12, 0.34, 20), gold); cup.position.y = 0.45;
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.2, 10), gold); stem.position.y = 0.18;
+  const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.08, 16), gold); foot.position.y = 0.04;
+  const handleL = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.025, 8, 16), gold); handleL.position.set(-0.27, 0.48, 0);
+  const handleR = handleL.clone(); handleR.position.x = 0.27;
+  const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.1), new THREE.MeshBasicMaterial({ color: 0xc9a6ff }));
+  star.position.y = 0.78;
+  trophy.add(cup, stem, foot, handleL, handleR, star);
+  trophy.scale.setScalar(1.8);
+  const baseY = y + 0.9;
+  trophy.position.set(topX, baseY, topZ);
+  grp.add(trophy);
+  const beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.35, 0.35, 80, 16, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xc9a6ff, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false })
+  );
+  beam.position.set(topX, y + 40, topZ);
+  grp.add(beam);
+  onlyUp2.prize = { group: trophy, baseY, pos: new THREE.Vector3(topX, baseY + 0.8, topZ), cooldown: 0 };
+}
+
+function win2(pz) {
+  let sub = 'Level 2 beaten!';
+  if (runStart !== null) {
+    sub = 'Time ' + fmtTime(performance.now() - runStart);
+    runStart = null;
+  }
+  runLocked = true;
+  addCoins(COIN_REWARD.onlyup2);
+  const HAT2 = HATS.findIndex((x) => x.name === 'Level 2 trophy hat');
+  if (HAT2 > 0 && !ownedHats.has(HAT2)) {              // first time at the top of level 2: the trophy hat
+    ownedHats.add(HAT2);
+    saveCosmetics();
+    refreshWardrobe();
+    if (hatIndex === 0) selectHat(HAT2);
+    sub += ' | Trophy hat earned! (HAT tab)';
+  }
+  showMessage('YOU CONQUERED LEVEL 2!', sub, '+' + COIN_REWARD.onlyup2 + ' Kiwi Coins');
   burst(pz.pos);
   pulse(hands[0]);
   pulse(hands[1]);
@@ -1792,6 +1969,24 @@ function buildPartyHat() {
 
 // Add new hats to the end of this list (the number is what other players are sent).
 // `price` is what it costs in Kiwi Coins at the store; a hat with no price is not sold.
+// Level 2 trophy hat: a little golden cup worn on the head, with a violet gem.
+const trophyHatGold = new THREE.MeshLambertMaterial({ color: 0xffc83d, emissive: 0x7a5200 });
+const trophyHatGem = new THREE.MeshBasicMaterial({ color: 0xc9a6ff });
+function buildTrophyHat() {
+  const g = new THREE.Group();
+  part(unitCyl, trophyHatGold, g, 0, 0.17, 0, 0.1, 0.03, 0.1);             // foot
+  part(unitCyl, trophyHatGold, g, 0, 0.2, 0, 0.03, 0.06, 0.03);            // stem
+  const cup = part(unitCyl, trophyHatGold, g, 0, 0.29, 0, 0.12, 0.14, 0.12);
+  cup.geometry = trophyCupGeo;
+  for (const side of [-1, 1]) {
+    const h = part(trophyHandleGeo, trophyHatGold, g, side * 0.115, 0.3, 0, 1, 1, 1);
+    h.rotation.z = side * -0.2;
+  }
+  part(unitSphere, trophyHatGem, g, 0, 0.385, 0, 0.035, 0.045, 0.035);
+  return g;
+}
+const trophyCupGeo = new THREE.CylinderGeometry(0.62, 0.34, 1, 16);
+const trophyHandleGeo = new THREE.TorusGeometry(0.045, 0.012, 6, 12);
 const HATS = [
   { name: 'No hat', build: null },
   { name: 'Kiwi hat', build: buildKiwiHat, price: 10 },
@@ -1808,6 +2003,7 @@ const HATS = [
   { name: 'I Love Kiwi shirt', build: buildKiwiShirt, showY: 1.0, price: 25, cat: 'shirt' },
   { name: 'OG badge', build: buildOGBadge, show: buildOGBadgeShow, showY: 1.0, cat: 'shirt' },   // free: unlocked at the stand in the lobby
   { name: 'Only Up trophy', build: buildTrophyBadge, show: buildTrophyShow, showY: 1.0, cat: 'shirt' },   // earned: reach the top of Only Up
+  { name: 'Level 2 trophy hat', build: buildTrophyHat },                                                   // earned: reach the top of Only Up 2
 ];
 
 // A low-poly gorilla: head, floating torso, long arms, big fists.
@@ -2253,7 +2449,7 @@ function pokeNameComputer(h) {
 }
 
 /* ---------- Kiwi Coins and the hats you own ---------- */
-const COIN_REWARD = { onlyup: 10, zerog: 10, pvp: 15 };
+const COIN_REWARD = { onlyup: 10, onlyup2: 20, zerog: 10, pvp: 15 };
 let kiwiCoins = 0;
 const ownedHats = new Set([0]);           // everyone starts with no hats
 try {
@@ -2284,6 +2480,8 @@ let hatIndex = 0;
 let shirtIndex = 0;                       // the shirt, worn on the body
 let faceIndex = 0;                        // the face cosmetic (a mask) is worn together with a hat
 let drawWardSign = null;
+let wardPage = 0;                         // the wardrobe shows 6 things at a time; the arrows flip pages
+const WARD_PER = 6;
 let wardCat = 'hat';                     // which tab the wardrobe shows: 'hat', 'face' or 'item'
 let drawWardTabs = null;
 const WARD_TABS = [{ cat: 'hat', label: 'HAT' }, { cat: 'face', label: 'FACE' }, { cat: 'shirt', label: 'SHIRT' }, { cat: 'item', label: 'HOLDABLE' }];
@@ -2300,11 +2498,17 @@ part(unitBox, material(0x1b2230), wardGroup, 0, 1.45, -0.22, 3.8, 0.7, 0.06);   
   const wt = new THREE.CanvasTexture(wc);
   wt.colorSpace = THREE.SRGBColorSpace;
   drawWardSign = () => {
+    const pages = wardPageCount();
     wg.fillStyle = '#10151f'; wg.fillRect(0, 0, 512, 180);
-    wg.fillStyle = '#f2c14e'; wg.font = 'bold 70px sans-serif'; wg.textAlign = 'center';
-    wg.fillText('WARDROBE', 256, 90);
-    wg.fillStyle = '#eef1f6'; wg.font = '30px sans-serif';
-    wg.fillText(wardCat === 'item' ? 'Poke one to hold it' : ownedHats.size > 1 ? 'Poke one to wear it' : "Buy cosmetics at Kiwi's Cosmetics", 256, 140, 480);
+    wg.fillStyle = '#f2c14e'; wg.font = 'bold 62px sans-serif'; wg.textAlign = 'center';
+    wg.fillText('WARDROBE', 256, 66);
+    wg.fillStyle = '#eef1f6'; wg.font = '28px sans-serif';
+    wg.fillText(wardCat === 'item' ? 'Poke one to hold it' : ownedHats.size > 1 ? 'Poke one to wear it' : "Buy cosmetics at Kiwi's Cosmetics", 256, 112, 330);
+    wg.fillStyle = '#9fb3c8'; wg.font = 'bold 26px sans-serif';
+    wg.fillText('Page ' + (wardPage + 1) + ' / ' + pages, 256, 156);
+    wg.font = 'bold 110px sans-serif';
+    wg.fillStyle = pages > 1 ? '#7fd1ae' : '#3a4358';
+    wg.fillText('\u25C0', 62, 120); wg.fillText('\u25B6', 450, 120);
     wt.needsUpdate = true;
   };
   drawWardSign();
@@ -2378,8 +2582,16 @@ const hatPills = HATS.map((h, k) => {
 });
 
 // Only the hats you own are shown in the wardrobe.
+function wardList() {
+  return HATS.map((h, k) => k).filter((k) => ownedHats.has(k) && wardCat !== 'item' && (k === 0 || (HATS[k].cat || 'hat') === wardCat));
+}
+function wardPageCount() {
+  const n = wardCat === 'item' ? ITEMS.length : wardList().length;
+  return Math.max(1, Math.ceil(n / WARD_PER));
+}
 function refreshWardrobe() {
-  const owned = HATS.map((h, k) => k).filter((k) => ownedHats.has(k) && wardCat !== 'item' && (k === 0 || (HATS[k].cat || 'hat') === wardCat));
+  wardPage = Math.min(wardPage, wardPageCount() - 1);
+  const owned = wardList().slice(wardPage * WARD_PER, wardPage * WARD_PER + WARD_PER);
   wardGroup.updateMatrixWorld(true);
   HATS.forEach((h, k) => {
     const s = owned.indexOf(k), on = s >= 0;
@@ -2442,6 +2654,7 @@ function selectHat(i, clear) {
 
 function setWardCat(c) {
   wardCat = c;
+  wardPage = 0;
   refreshWardrobe();
   applyHat();
   refreshItems();
@@ -2458,6 +2671,22 @@ function pokeWardrobe(h) {
   if (tab !== h.nearTab) {
     h.nearTab = tab;
     if (tab >= 0 && WARD_TABS[tab].cat !== wardCat) { setWardCat(WARD_TABS[tab].cat); pulse(h); }
+  }
+  let pg = 0;
+  if (wtV.z > -0.12 && wtV.z < 0.4 && wtV.y > 1.1 && wtV.y < 1.8) {
+    if (wtV.x > -0.97 && wtV.x < -0.55) pg = -1;
+    else if (wtV.x > 0.55 && wtV.x < 0.97) pg = 1;
+  }
+  if (pg !== h.nearPage) {
+    h.nearPage = pg;
+    const pages = wardPageCount();
+    if (pg !== 0 && pages > 1) {
+      wardPage = (wardPage + pg + pages) % pages;
+      refreshWardrobe();
+      applyHat();
+      refreshItems();
+      pulse(h);
+    }
   }
   let idx = -1, bestD = 0.2;
   for (let k = 0; k < hatPos.length; k++) {
@@ -3563,12 +3792,22 @@ function drawItemSign() {
 
 function refreshItems() {
   const showing = wardCat === 'item';
+  if (showing) wardPage = Math.min(wardPage, wardPageCount() - 1);
+  const first = wardPage * WARD_PER, count = Math.min(WARD_PER, ITEMS.length - first);
+  wardGroup.updateMatrixWorld(true);
   ITEMS.forEach((it, k) => {
     const locked = !!(it.locked && it.locked());
-    if (itemModels[k]) itemModels[k].visible = showing && !locked;
-    if (itemLocks[k]) itemLocks[k].visible = showing && locked;
-    itemPads[k].visible = showing;
-    if (showing) itemPos[k].set(itemX[k], 1.05, 0.05).applyMatrix4(wardGroup.matrixWorld);
+    const onPage = showing && k >= first && k < first + WARD_PER;
+    if (onPage) {
+      itemX[k] = (k - first - (count - 1) / 2) * 0.52;
+      itemPads[k].position.x = itemX[k];
+      if (itemModels[k]) itemModels[k].position.x = itemX[k];
+      if (itemLocks[k]) itemLocks[k].position.x = itemX[k];
+    }
+    if (itemModels[k]) itemModels[k].visible = onPage && !locked;
+    if (itemLocks[k]) itemLocks[k].visible = onPage && locked;
+    itemPads[k].visible = onPage;
+    if (onPage) itemPos[k].set(itemX[k], 1.05, 0.05).applyMatrix4(wardGroup.matrixWorld);
     else itemPos[k].set(0, -100, 0);
     itemPills[k].textContent = locked ? it.name + ' (locked)' : it.name;
     itemPills[k].disabled = locked;
@@ -4670,16 +4909,16 @@ function step(dt) {
   }
 
   // Only Up: the run timer and the trophy
-  if (current === onlyUp) {
+  if (current === onlyUp || current === onlyUp2) {
     if (headWorld.y < 2.5) { runStart = null; runLocked = false; }
     else if (runStart === null && !runLocked) runStart = performance.now();
-    const pz = onlyUp.prize;
+    const pz = current.prize;
     if (pz.cooldown > 0) {
       pz.cooldown -= dt;
     } else {
       let got = headWorld.distanceTo(pz.pos) < 0.9;
       for (const h of hands) if (h.active && h.world.distanceTo(pz.pos) < 0.7) got = true;
-      if (got) win(pz);
+      if (got) (current === onlyUp2 ? win2 : win)(pz);
     }
   }
 }
