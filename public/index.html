@@ -151,27 +151,82 @@ function labelTexture(title, sub, css) {
 }
 
 // A ring you fly through. target = id of the area it leads to, or null for a closed door.
-function addPortal(x, z, rotY, title, sub, hex, target, y = 0) {
+// The stone-arch portal (modelled in Blender): 14 blocks around a glowing doorway, all in the portal's own colour.
+const ARCH_BLOCKS = {"blocks":[{"v":[[0.568,2.069,0.287],[0.652,2.655,0.286],[-0.018,2.153,0.296],[0.065,2.739,0.295],[0.559,2.069,-0.305],[0.643,2.655,-0.306],[-0.027,2.153,-0.296],[0.056,2.739,-0.298]],"q":[[0,1,3,2],[2,3,7,6],[6,7,5,4],[4,5,1,0],[2,6,4,0],[7,3,1,5]]},{"v":[[-0.665,1.789,0.296],[-0.665,1.197,0.296],[-1.258,1.789,0.296],[-1.258,1.197,0.296],[-0.665,1.789,-0.296],[-0.665,1.197,-0.296],[-1.258,1.789,-0.296],[-1.258,1.197,-0.296]],"q":[[0,4,6,2],[3,2,6,7],[7,6,4,5],[5,1,3,7],[1,0,2,3],[5,4,0,1]]},{"v":[[-0.467,2.078,0.296],[-0.738,1.551,0.296],[-0.994,2.349,0.296],[-1.265,1.822,0.296],[-0.467,2.078,-0.296],[-0.738,1.551,-0.296],[-0.994,2.349,-0.296],[-1.265,1.822,-0.296]],"q":[[0,4,6,2],[3,2,6,7],[7,6,4,5],[5,1,3,7],[1,0,2,3],[5,4,0,1]]},{"v":[[-0.17,2.235,0.296],[-0.636,1.869,0.296],[-0.536,2.701,0.296],[-1.002,2.335,0.296],[-0.17,2.235,-0.296],[-0.636,1.869,-0.296],[-0.536,2.701,-0.296],[-1.002,2.335,-0.296]],"q":[[0,4,6,2],[3,2,6,7],[7,6,4,5],[5,1,3,7],[1,0,2,3],[5,4,0,1]]},{"v":[[0.568,2.106,0.351],[0.652,2.693,0.35],[-0.018,2.19,0.36],[0.065,2.777,0.359],[0.559,2.106,-0.241],[0.643,2.693,-0.242],[-0.027,2.19,-0.232],[0.056,2.777,-0.234]],"q":[[0,1,3,2],[2,3,7,6],[6,7,5,4],[4,5,1,0],[2,6,4,0],[7,3,1,5]]},{"v":[[-0.665,1.218,0.296],[-0.665,0.625,0.296],[-1.258,1.218,0.296],[-1.258,0.625,0.296],[-0.665,1.218,-0.296],[-0.665,0.625,-0.296],[-1.258,1.218,-0.296],[-1.258,0.625,-0.296]],"q":[[0,4,6,2],[3,2,6,7],[7,6,4,5],[5,1,3,7],[1,0,2,3],[5,4,0,1]]},{"v":[[-0.665,0.64,0.296],[-0.665,0.047,0.296],[-1.258,0.64,0.296],[-1.258,0.047,0.296],[-0.665,0.64,-0.296],[-0.665,0.047,-0.296],[-1.258,0.64,-0.296],[-1.258,0.047,-0.296]],"q":[[0,4,6,2],[3,2,6,7],[7,6,4,5],[5,1,3,7],[1,0,2,3],[5,4,0,1]]},{"v":[[0.285,2.222,-0.265],[0.751,1.856,-0.272],[0.651,2.688,-0.27],[1.117,2.322,-0.277],[0.294,2.222,0.328],[0.76,1.856,0.321],[0.66,2.688,0.322],[1.126,2.322,0.315]],"q":[[0,4,6,2],[3,2,6,7],[7,6,4,5],[5,1,3,7],[1,0,2,3],[5,4,0,1]]},{"v":[[0.583,2.039,-0.305],[0.854,1.512,-0.31],[1.11,2.31,-0.313],[1.381,1.783,-0.318],[0.592,2.039,0.287],[0.863,1.512,0.283],[1.118,2.31,0.279],[1.389,1.783,0.275]],"q":[[0,4,6,2],[3,2,6,7],[7,6,4,5],[5,1,3,7],[1,0,2,3],[5,4,0,1]]},{"v":[[0.781,1.789,-0.308],[0.781,1.197,-0.308],[1.373,1.789,-0.317],[1.373,1.197,-0.317],[0.789,1.789,0.284],[0.789,1.197,0.284],[1.382,1.789,0.275],[1.382,1.197,0.275]],"q":[[0,4,6,2],[3,2,6,7],[7,6,4,5],[5,1,3,7],[1,0,2,3],[5,4,0,1]]},{"v":[[0.792,1.207,-0.298],[0.792,0.636,-0.298],[1.362,1.207,-0.306],[1.362,0.636,-0.306],[0.8,1.207,0.273],[0.8,0.636,0.273],[1.371,1.207,0.264],[1.371,0.636,0.264]],"q":[[0,4,6,2],[3,2,6,7],[7,6,4,5],[5,1,3,7],[1,0,2,3],[5,4,0,1]]},{"v":[[0.781,0.64,-0.308],[0.781,0.047,-0.308],[1.373,0.64,-0.317],[1.373,0.047,-0.317],[0.789,0.64,0.284],[0.789,0.047,0.284],[1.382,0.64,0.275],[1.382,0.047,0.275]],"q":[[0,4,6,2],[3,2,6,7],[7,6,4,5],[5,1,3,7],[1,0,2,3],[5,4,0,1]]},{"v":[[-0.444,2.106,-0.24],[-0.528,2.692,-0.24],[0.143,2.19,-0.24],[0.059,2.776,-0.24],[-0.444,2.106,0.352],[-0.528,2.692,0.352],[0.143,2.19,0.352],[0.059,2.776,0.352]],"q":[[0,1,3,2],[2,3,7,6],[6,7,5,4],[4,5,1,0],[2,6,4,0],[7,3,1,5]]},{"v":[[-0.444,2.069,-0.299],[-0.528,2.655,-0.299],[0.143,2.153,-0.299],[0.059,2.739,-0.299],[-0.444,2.069,0.293],[-0.528,2.655,0.293],[0.143,2.153,0.293],[0.059,2.739,0.293]],"q":[[0,1,3,2],[2,3,7,6],[6,7,5,4],[4,5,1,0],[2,6,4,0],[7,3,1,5]]}]}.blocks;
+const archGeo = (() => {
+  const pos = [], colr = [];
+  ARCH_BLOCKS.forEach((b, k) => {
+    const shade = 0.82 + 0.22 * (((k * 37) % 10) / 10);
+    for (const q of b.q) for (const tri of [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]) for (const i of tri) {
+      pos.push(b.v[i][0], b.v[i][1], b.v[i][2]);
+      colr.push(shade, shade, shade);
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colr, 3));
+  g.computeVertexNormals();
+  return g;
+})();
+const swirlTex = (() => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, 256, 256);
+  g.translate(128, 128);
+  g.strokeStyle = 'rgba(255,255,255,0.85)';
+  g.lineCap = 'round';
+  for (let arm = 0; arm < 3; arm++) {
+    g.beginPath();
+    for (let t = 0; t <= 1; t += 0.02) {
+      const a = arm * 2.094 + t * 5.2, r = 14 + t * 106;
+      if (t === 0) g.moveTo(Math.cos(a) * r, Math.sin(a) * r); else g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    g.lineWidth = 12;
+    g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+})();
+const portalSwirls = [];                      // spun a little every frame
+
+function addPortal(x, z, rotY, title, sub, hex, target, y = 0, arch = false) {
   const ready = !!target;
   const col = ready ? hex : 0x6b7385;
   const css = '#' + col.toString(16).padStart(6, '0');
   const g = new THREE.Group();
   g.position.set(x, y, z);
   g.rotation.y = rotY;
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.09, 12, 40), new THREE.MeshBasicMaterial({ color: col }));
-  ring.position.y = 1.4;
-  g.add(ring);
-  const disc = new THREE.Mesh(
-    new THREE.CircleGeometry(1.05, 36),
-    new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: ready ? 0.35 : 0.12, side: THREE.DoubleSide, depthWrite: false })
-  );
-  disc.position.y = 1.4;
-  g.add(disc);
+  if (arch) {
+    const stone = new THREE.Mesh(archGeo, new THREE.MeshLambertMaterial({ color: col, vertexColors: true, emissive: col, emissiveIntensity: 0.28 }));
+    g.add(stone);
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(1.69, 2.4), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: ready ? 0.4 : 0.14, side: THREE.DoubleSide, depthWrite: false }));
+    glow.position.set(0, 1.25, 0);
+    g.add(glow);
+    const sw = new THREE.Group();
+    sw.position.set(0, 1.25, 0.01);
+    sw.scale.set(1, 1.45, 1);
+    const spin = new THREE.Mesh(new THREE.CircleGeometry(0.8, 28), new THREE.MeshBasicMaterial({ map: swirlTex, color: col, transparent: true, opacity: ready ? 0.85 : 0.2, side: THREE.DoubleSide, depthWrite: false }));
+    sw.add(spin);
+    portalSwirls.push(spin);
+    g.add(sw);
+  } else {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.09, 12, 40), new THREE.MeshBasicMaterial({ color: col }));
+    ring.position.y = 1.4;
+    g.add(ring);
+    const disc = new THREE.Mesh(
+      new THREE.CircleGeometry(1.05, 36),
+      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: ready ? 0.35 : 0.12, side: THREE.DoubleSide, depthWrite: false })
+    );
+    disc.position.y = 1.4;
+    g.add(disc);
+  }
   const label = new THREE.Mesh(
     new THREE.PlaneGeometry(2.4, 0.75),
     new THREE.MeshBasicMaterial({ map: labelTexture(title, sub, css), transparent: true })
   );
-  label.position.y = 3.05;
+  label.position.y = arch ? 3.45 : 3.05;
   g.add(label);
   build.group.add(g);
   build.portals.push({ target, center: new THREE.Vector3(x, y + 1.4, z), radius: 1.0 });
@@ -792,7 +847,7 @@ build = lobby;
   build.group.add(board);
 
   // One portal per game mode, behind the mirror
-  MODES.forEach((m, i) => addPortal((i - (MODES.length - 1) / 2) * 7, -11, 0, m.name, m.sub, m.color, m.area));
+  MODES.forEach((m, i) => addPortal((i - (MODES.length - 1) / 2) * 7, -11, 0, m.name, m.sub, m.color, m.area, 0, true));
 }
 
 /* ---------- Christmas in the lobby ---------- */
@@ -3170,8 +3225,8 @@ const mall = makeArea('mall', new THREE.Vector3(27, 0, 0), 0xdfe3ea);
       addBox(cx + 4, SH / 2, sg * 11, 0.3, SH, 6, wallC);
       // sign board over the doorway
       addBox(cx, SH - 0.5, sg * 8.25, 7.2, 1.0, 0.5, 0x23262d);
-      const s = plane(5.2, 0.8, new THREE.MeshBasicMaterial({ map: signTex(unit++) }), cx, SH - 0.5, sg * 8.52 * 1 + (sg > 0 ? 0.0 : 0), sg > 0 ? 0 : Math.PI);
-      s.position.z = sg * 8.52;
+      const s = plane(5.2, 0.8, new THREE.MeshBasicMaterial({ map: signTex(sg > 0 ? 8 - b : 16 - b) }), cx, SH - 0.5, sg * 7.98, sg > 0 ? Math.PI : 0);
+      s.position.z = sg * 7.98;                       // on the concourse face of the sign board
       // glass storefront: two panes and a wide open doorway in the middle
       for (const o of [-1, 1]) {
         plane(2.5, 3.2, glassM, cx + o * 2.35, 1.7, sg * 8.25);
@@ -6199,6 +6254,7 @@ renderer.setAnimationLoop(() => {
   flashTick();
   moneyTick();
   if (mallStepTex && current === store) mallStepTex.offset.x -= dt * 1.2;
+  if (current === lobby) for (const sp of portalSwirls) sp.rotation.z -= dt * 0.9;
   rcTick(dt);
   staffTick(dt, presenting);
   hammerTick(dt);
