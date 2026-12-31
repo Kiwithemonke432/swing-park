@@ -5184,7 +5184,7 @@ const TITLES = [
   { name: 'DEV', css: '#ff4d4d' },
   { name: 'MODERATOR', css: '#4da3ff' },
 ];
-let modTag = 0, modMenuOn = false, flyOn = false, monsterOn = false;
+let modTag = 0, modMenuOn = false, flyOn = false, monsterOn = false, laserOn = false, laserFiring = false;
 try {
   modTag = Math.min(3, Math.max(0, parseInt(localStorage.getItem('swing-park-modtag'), 10) || 0));
   modMenuOn = localStorage.getItem('swing-park-modmenu') === '1';
@@ -5236,7 +5236,7 @@ function updateTitle(r, extra) {
 }
 
 // The Mod Menu: a little panel on your left wrist. Poke a button with your other fist.
-const MM_PW = 256, MM_PH = 352, MM_W = 0.27, MM_H = MM_W * MM_PH / MM_PW;
+const MM_PW = 256, MM_PH = 480, MM_W = 0.27, MM_H = MM_W * MM_PH / MM_PW;
 const mmCanvas = document.createElement('canvas');
 mmCanvas.width = MM_PW; mmCanvas.height = MM_PH;
 const mmg = mmCanvas.getContext('2d');
@@ -5246,7 +5246,7 @@ const mmGroup = new THREE.Group();
 mmGroup.add(new THREE.Mesh(new THREE.PlaneGeometry(MM_W, MM_H), new THREE.MeshBasicMaterial({ map: mmTex })));
 scene.add(mmGroup);
 mmGroup.visible = false;
-const MM_BUTTONS = [{ label: 'FLY', x: 20, y: 88, w: 216, h: 100 }, { label: 'MONSTER', x: 20, y: 212, w: 216, h: 100 }];
+const MM_BUTTONS = [{ label: 'FLY', x: 20, y: 88, w: 216, h: 100 }, { label: 'MONSTER', x: 20, y: 212, w: 216, h: 100 }, { label: 'LASER EYES', x: 20, y: 336, w: 216, h: 100 }];
 let mmDirty = true;
 function mmDraw() {
   const g = mmg;
@@ -5256,8 +5256,8 @@ function mmDraw() {
   g.fillStyle = '#ffd95a'; g.font = 'bold 38px sans-serif';
   g.fillText('MOD MENU', 128, 48);
   MM_BUTTONS.forEach((b, i) => {
-    const on = i === 0 ? flyOn : monsterOn;
-    g.fillStyle = on ? '#3aa86a' : '#4a3a14';
+    const on = i === 0 ? flyOn : i === 1 ? monsterOn : laserOn;
+    g.fillStyle = on ? (i === 2 ? '#c63a3a' : '#3aa86a') : '#4a3a14';
     g.fillRect(b.x, b.y, b.w, b.h);
     g.fillStyle = '#fff4cf'; g.font = 'bold 36px sans-serif';
     g.fillText(b.label, b.x + b.w / 2, b.y + 38, b.w - 10);
@@ -5266,14 +5266,104 @@ function mmDraw() {
     g.fillText(on ? 'ON' : 'OFF', b.x + b.w / 2, b.y + 74);
   });
   g.fillStyle = '#cdb98a'; g.font = '20px sans-serif';
-  g.fillText('Fly: hold a trigger', 128, 332);
+  g.fillText('Fly / Laser: hold a trigger', 128, 460);
   mmTex.needsUpdate = true;
 }
 
 function setFly(on) {
   flyOn = on && isStaff();
+  if (flyOn && laserOn) setLaser(false);
   mmDirty = true;
   showMessage(flyOn ? 'FLY ON' : 'FLY OFF', flyOn ? 'Hold a trigger to fly where you point' : '');
+}
+
+// Laser eyes: hold a trigger to shoot red beams from your eyes. Anyone they hit goes back to a plain charcoal gorilla
+// and their cosmetics go back into their wardrobe (they still own them).
+const laserBeamGeo = new THREE.CylinderGeometry(1, 1, 1, 6);
+const laserCoreMat = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
+const laserGlowMat = new THREE.MeshBasicMaterial({ color: 0xff5a5a, transparent: true, opacity: 0.28, depthWrite: false });
+function makeLaser() {
+  const group = new THREE.Group();
+  const beams = [];
+  for (let k = 0; k < 2; k++) {
+    const core = new THREE.Mesh(laserBeamGeo, laserCoreMat);
+    const glow = new THREE.Mesh(laserBeamGeo, laserGlowMat);
+    core.frustumCulled = glow.frustumCulled = false;
+    group.add(core, glow);
+    beams.push({ core, glow });
+  }
+  group.visible = false;
+  scene.add(group);
+  return { group, beams };
+}
+const laserUp = new THREE.Vector3(0, 1, 0), laserQ = new THREE.Quaternion(), laserRight = new THREE.Vector3(), laserO = new THREE.Vector3(), laserD = new THREE.Vector3();
+function placeLaser(L, head, fwd, len) {
+  laserD.copy(fwd).normalize();
+  laserRight.crossVectors(laserD, laserUp).normalize();
+  laserQ.setFromUnitVectors(laserUp, laserD);
+  L.beams.forEach((b, k) => {
+    laserO.copy(head).addScaledVector(laserRight, k ? 0.07 : -0.07);
+    laserO.y -= 0.02;
+    for (const [m, r] of [[b.core, 0.012], [b.glow, 0.035]]) {
+      m.quaternion.copy(laserQ);
+      m.position.copy(laserO).addScaledVector(laserD, len / 2);
+      m.scale.set(r, len, r);
+    }
+  });
+  L.group.visible = true;
+}
+const myLaser = makeLaser();
+const laserTmp = new THREE.Vector3(), fwdLook = new THREE.Vector3();
+function setLaser(on) {
+  laserOn = on && isStaff();
+  if (laserOn && flyOn) setFly(false);
+  if (!laserOn) { laserFiring = false; myLaser.group.visible = false; }
+  mmDirty = true;
+  showMessage(laserOn ? 'LASER EYES ON' : 'LASER EYES OFF', laserOn ? 'Hold a trigger to fire' : '');
+}
+function laserTick() {
+  let trigger = false;
+  for (const h of hands) {
+    if (!h.active) continue;
+    if (itemIndex === CANNON && h.side === 'right') continue;
+    const trig = h.gamepad && h.gamepad.buttons && h.gamepad.buttons[0];
+    if (trig && trig.pressed) trigger = true;
+  }
+  laserFiring = trigger;
+  camera.getWorldDirection(fwdLook);
+  if (!trigger) { myLaser.group.visible = false; return; }
+  let len = 40, hit = null;
+  const now = performance.now();
+  for (const r of remotes.values()) {
+    if (r.area !== current.id || !r.head) continue;
+    laserTmp.copy(r.head); laserTmp.y -= 0.3;
+    laserTmp.sub(headWorld);
+    const t = laserTmp.dot(fwdLook);
+    if (t < 0.3 || t > 40) continue;
+    if (laserTmp.lengthSq() - t * t < 0.5 * 0.5 && t < len) { len = t; hit = r; }
+  }
+  placeLaser(myLaser, headWorld, fwdLook, len);
+  if (hit && now - (hit.lzCd || 0) > 1500) {
+    hit.lzCd = now;
+    netSend({ t: 'laser', to: hit.id });
+    burst(hit.head);
+    pulse(hands[0]); pulse(hands[1]);
+  }
+}
+function remoteLasers() {
+  for (const r of remotes.values()) {
+    if (!r.laser) { if (!r.lz) continue; r.laser = makeLaser(); }
+    if (r.lz && r.area === current.id && r.head) placeLaser(r.laser, r.head, r.fwd, 40);
+    else r.laser.group.visible = false;
+  }
+}
+// You were hit by someone's laser eyes.
+function onLasered(by) {
+  selectColor(0);
+  selectHat(0, 'both');
+  selectItem(0);
+  showMessage('LASER EYES!', 'You are a plain charcoal gorilla again. Your cosmetics are back in your wardrobe');
+  pulse(hands[0]); pulse(hands[1]);
 }
 
 const grabbed = [0, 0];                         // the player each of your fists is holding
@@ -5376,6 +5466,7 @@ function staffGuard() {
   if (isStaff() && modMenuOn) return;
   if (flyOn) setFly(false);
   if (monsterOn) setMonster(false);
+  if (laserOn) setLaser(false);
 }
 
 function equipModPad(i) {
@@ -5414,6 +5505,7 @@ function staffTick(dt, presenting) {
   }
   staffGuard();
   if (monsterOn) monsterTick(dt);
+  if (laserOn) laserTick();
 
   // The wrist panel
   const lh = hands.find((h) => h.side === 'left' && h.active);
@@ -5438,6 +5530,7 @@ function staffTick(dt, presenting) {
       h.nearBtn = k;
       if (k === 0) { setFly(!flyOn); pulse(h); }
       else if (k === 1) { setMonster(!monsterOn); pulse(h); }
+      else if (k === 2) { setLaser(!laserOn); pulse(h); }
     }
   }
 }
@@ -5820,6 +5913,8 @@ function onNetMessage(m) {
       addCoins(n);
       showMessage('YOU GOT ' + n + ' KIWI COINS!', 'From ' + ((roster.get(m.by) || {}).name || 'a moderator'));
     }
+  } else if (m.t === 'laser') {
+    onLasered(m.by);
   } else if (m.t === 'grab') {
     onGrabMessage(m);
   } else if (m.t === 'slam') {
@@ -5860,6 +5955,7 @@ function onNetMessage(m) {
     r.touch.left = !!m.tl;
     r.touch.right = !!m.tr;
     r.mon = !!m.mn;
+    r.lz = !!m.lz;
     r.title = m.tt | 0;
     if (r.first) {
       r.head.copy(r.tHead); r.fwd.copy(r.tFwd);
@@ -6154,7 +6250,7 @@ function netTick(dt, presenting) {
       ws.send(JSON.stringify({
         t: 'p', a: current.id, c: colorIndex, hat: hatIndex, fc: faceIndex, sh: shirtIndex, item: itemIndex,
         h: toArr(headPos), f: toArr(fwd), l: toArr(pHand.left), r: toArr(pHand.right),
-        tl: pTouch.left, tr: pTouch.right, ar: toArr(myAim), tt: myTitle(), mn: monsterOn ? 1 : 0,
+        tl: pTouch.left, tr: pTouch.right, ar: toArr(myAim), tt: myTitle(), mn: monsterOn ? 1 : 0, lz: laserFiring ? 1 : 0,
       }));
     }
   }
@@ -6257,6 +6353,7 @@ renderer.setAnimationLoop(() => {
   if (current === lobby) for (const sp of portalSwirls) sp.rotation.z -= dt * 0.9;
   rcTick(dt);
   staffTick(dt, presenting);
+  remoteLasers();
   hammerTick(dt);
   updateVoice(dt);
   renderer.render(scene, camera);
