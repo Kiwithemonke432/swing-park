@@ -284,7 +284,7 @@ wss.on('connection', (ws) => {
       const mn = msg.mn ? 1 : 0;
       me.mon = mn;
       if (wasArea !== msg.a && (FIGHT.has(wasArea) || FIGHT.has(msg.a))) duelChanged(room, me.id);
-      broadcast(room, { t: 'p', id: me.id, a: msg.a, c: color, hat, fc, sh, item, h, f, l, r, ar: ar || undefined, tl: !!msg.tl, tr: !!msg.tr, tt, mn, lz: msg.lz ? 1 : 0 }, me.id);
+      broadcast(room, { t: 'p', id: me.id, a: msg.a, c: color, hat, fc, sh, item, h, f, l, r, ar: ar || undefined, tl: !!msg.tl, tr: !!msg.tr, tt, mn, lz: msg.lz ? 1 : 0, ch: msg.ch === 1 ? 1 : 0 }, me.id);
       return;
     }
 
