@@ -2191,7 +2191,7 @@ function makeGorilla(fur = furMat, furLight = furLightMat, look = null) {
   function buildBk() {
     const mk = (tex, color) => new THREE.MeshLambertMaterial({ color: 0xffffff, map: bk2Tex(tex) });
     const mats = { fur: mk(BK2_TEX.fur), belly: mk(BK2_TEX.skin), face: new THREE.MeshLambertMaterial({ color: 0xffffff, map: bk2Tex(BK2_TEX.face || BK2_FACE_FALLBACK), transparent: !!BK2_TEX.face, alphaTest: BK2_TEX.face ? 0.05 : 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }) };
-    bk = { mats, headB: new THREE.Group(), torsoB: new THREE.Group(), up: {}, fore: {}, hand: {} };
+    bk = { mats, headB: new THREE.Group(), torsoB: new THREE.Group(), up: {}, fore: {}, hand: {}, elbow: {}, shoulder: {} };
     const mesh = (key, m, parent) => { const o = new THREE.Mesh(bk2Geo(key), m); parent.add(o); return o; };
     mesh('Head', [mats.face, mats.fur], bk.headB);
     const under = mesh('Head', [mats.fur, bkInvisible], bk.headB);   // fur under the face picture, so its see-through edges show fur
@@ -2203,6 +2203,8 @@ function makeGorilla(fur = furMat, furLight = furLightMat, look = null) {
       const L = side === 'left' ? 'L' : 'R';
       bk.up[side] = mesh('UpperArm' + L, mats.fur, scene);
       bk.fore[side] = mesh('ForeArm' + L, mats.fur, scene);
+      bk.elbow[side] = new THREE.Mesh(unitSphere, mats.fur); scene.add(bk.elbow[side]);
+      bk.shoulder[side] = new THREE.Mesh(unitSphere, mats.fur); scene.add(bk.shoulder[side]);
       const hg = new THREE.Group();
       mesh('Hand' + L, mats.fur, hg);
       // each finger hangs from a pivot at its knuckle so it can curl
@@ -2229,7 +2231,7 @@ function makeGorilla(fur = furMat, furLight = furLightMat, look = null) {
       arms[side].visible = visOn && !b;
       fists[side].visible = visOn;
       fists[side].material = b ? bkInvisible : furLight;
-      if (bk) { bk.up[side].visible = bk.fore[side].visible = visOn && b; bk.hand[side].visible = b; }
+      if (bk) { bk.up[side].visible = bk.fore[side].visible = bk.elbow[side].visible = bk.shoulder[side].visible = visOn && b; bk.hand[side].visible = b; }
     }
     if (bk) { bk.headB.visible = b; bk.torsoB.visible = b; }
     hatHolder.scale.setScalar(b ? 1.5 : 1);
@@ -2291,7 +2293,7 @@ function makeGorilla(fur = furMat, furLight = furLightMat, look = null) {
         bkBasis(bkDir, yaw, right, bkQ);
         if (poseQ && poseQ[side]) bkHQ.copy(poseQ[side]).multiply(bkOff[side]); else bkHQ.copy(bkQ);
         bkFD.set(0, right ? -1 : 1, 0).applyQuaternion(bkHQ);                  // which way the fingers point
-        const end = bkEnd.copy(p).addScaledVector(bkFD, -0.09 * S);          // the forearm ends at the wrist
+        const end = bkEnd.copy(p).addScaledVector(bkFD, -0.05 * S);          // the forearm ends at the wrist
         const d = Math.max(end.distanceTo(shoulder), 0.05);
         bkDir.copy(end).sub(shoulder).normalize();
         const stretch = Math.max(1, d / (l1 + l2 - 0.002));
@@ -2308,13 +2310,15 @@ function makeGorilla(fur = furMat, furLight = furLightMat, look = null) {
         bk.up[side].position.copy(shoulder).addScaledVector(bkSeg, 0.5);
         bkBasis(bkSeg.normalize(), yaw, right, bkQ);
         bk.up[side].quaternion.copy(bkQ);
-        bk.up[side].scale.set(S, a1, S);
+        bk.up[side].scale.set(S, a1 * 1.1, S);
+        bk.elbow[side].position.copy(bkElbow); bk.elbow[side].scale.setScalar(0.105 * S);
+        bk.shoulder[side].position.copy(shoulder); bk.shoulder[side].scale.setScalar(0.115 * S);
         // forearm
         bkSeg.copy(end).sub(bkElbow);
         bk.fore[side].position.copy(bkElbow).addScaledVector(bkSeg, 0.5);
         bkBasis(bkSeg.normalize(), yaw, right, bkQ);
         bk.fore[side].quaternion.copy(bkQ);
-        bk.fore[side].scale.set(S, a2, S);
+        bk.fore[side].scale.set(S, a2 * 1.1, S);
         bk.hand[side].quaternion.copy(bkHQ);
         bk.hand[side].scale.setScalar(1 / (HAND_RADIUS * (touching[side] ? 1.25 : 1)));
         // fingers: pointer finger = grip, thumb = A / X, last finger = trigger
@@ -2356,7 +2360,7 @@ function makeGorilla(fur = furMat, furLight = furLightMat, look = null) {
     scene.remove(head, torso);
     for (const side of ['left', 'right']) {
       scene.remove(arms[side], fists[side]);
-      if (bk) scene.remove(bk.up[side], bk.fore[side]);
+      if (bk) scene.remove(bk.up[side], bk.fore[side], bk.elbow[side], bk.shoulder[side]);
       if (legs[side]) scene.remove(legs[side], feet[side]);
     }
   }
