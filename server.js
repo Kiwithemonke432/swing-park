@@ -205,6 +205,15 @@ function send(ws, obj) {
   if (ws.readyState === 1) ws.send(JSON.stringify(obj));
 }
 
+// Bunkey 2.0 hands: controller turns (4 numbers each) and finger curls (packed digits).
+function handExtras(msg) {
+  const quat = (a) => Array.isArray(a) && a.length === 4 && a.every((n) => typeof n === 'number' && isFinite(n)) ? a.map((n) => Math.max(-1, Math.min(1, n))) : null;
+  const lq = quat(msg.lq), rq = quat(msg.rq);
+  if (!lq || !rq) return {};
+  const pk = (n) => (Number.isInteger(n) && n >= 0 && n <= 999 ? n : 0);
+  return { lq, rq, fl: pk(msg.fl), fr: pk(msg.fr) };
+}
+
 function broadcast(room, obj, exceptId) {
   const text = JSON.stringify(obj);
   for (const [id, c] of room) {
@@ -284,7 +293,7 @@ wss.on('connection', (ws) => {
       const mn = msg.mn ? 1 : 0;
       me.mon = mn;
       if (wasArea !== msg.a && (FIGHT.has(wasArea) || FIGHT.has(msg.a))) duelChanged(room, me.id);
-      broadcast(room, { t: 'p', id: me.id, a: msg.a, c: color, hat, fc, sh, item, h, f, l, r, ar: ar || undefined, tl: !!msg.tl, tr: !!msg.tr, tt, mn, lz: msg.lz ? 1 : 0, ch: msg.ch === 1 ? 1 : 0 }, me.id);
+      broadcast(room, { t: 'p', id: me.id, a: msg.a, c: color, hat, fc, sh, item, h, f, l, r, ar: ar || undefined, tl: !!msg.tl, tr: !!msg.tr, tt, mn, lz: msg.lz ? 1 : 0, ch: msg.ch === 1 ? 1 : 0, ...handExtras(msg) }, me.id);
       return;
     }
 
