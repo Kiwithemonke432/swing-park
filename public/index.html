@@ -2207,7 +2207,7 @@ function makeGorilla(fur = furMat, furLight = furLightMat, look = null) {
       mesh('Hand' + L, mats.fur, hg);
       // each finger hangs from a pivot at its knuckle so it can curl
       const fing = {};
-      for (const [name, key] of [['trig', 'Finger' + L], ['grip', 'Finger' + L + '001'], ['thumb', 'Thumb' + L]]) {
+      for (const [name, key] of [['grip', 'Finger' + L], ['trig', 'Finger' + L + '001'], ['thumb', 'Thumb' + L]]) {
         const pv = new THREE.Group();
         pv.position.copy(bk2Pivot(key, side === 'right'));
         hg.add(pv);
