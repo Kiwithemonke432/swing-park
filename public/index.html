@@ -628,7 +628,6 @@ const UPDATE_LINES = [
   'Merry Christmas!',
   'The Christmas update is here, with snow and presents.',
   'New: PVP mode! Punch a friend on the islands. 10 hits wins.',
-  'Build: hand forward (v65)',
 ];
 
 const fmtTime = (ms) => {
@@ -2137,9 +2136,6 @@ for (const side of ['left', 'right']) {
   bkOff[side] = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
     new THREE.Vector3(r ? -1 : 1, 0, 0), new THREE.Vector3(0, 0, r ? 1 : -1), new THREE.Vector3(0, 1, 0)));
 }
-const BK_FORE = 0.6;        // forearm length compared to the model (shorter so it does not reach so far)
-const BK_HAND_FWD = 0.14;   // how far (in metres) Bunkey 2.0 hands are pushed out past the wrist
-const BK_HAND_UP = 0.1;     // how far (in metres) Bunkey 2.0 hands are raised
 const BK_CURL = { grip: 1.5, thumb: 1.1, trig: 1.5 };
 
 // A low-poly gorilla: head, floating torso, long arms, big fists.
@@ -2286,7 +2282,7 @@ function makeGorilla(fur = furMat, furLight = furLightMat, look = null) {
       if (charIdx === 1) {
         // Bunkey 2.0 keeps the exact arm and hand shapes from the model. The elbow bends to reach your hand.
         const Lt = side === 'left' ? 'L' : 'R';
-        const l1 = BK2['UpperArm' + Lt].L * 0.25 * S, l2 = BK2['ForeArm' + Lt].L * 0.25 * S * BK_FORE;
+        const l1 = BK2['UpperArm' + Lt].L * 0.25 * S, l2 = BK2['ForeArm' + Lt].L * 0.25 * S;
         shoulder.copy(torso.position).addScaledVector(sideDir, 0.2 * S);
         shoulder.y += 0.2 * S;
         const right = side === 'right';
@@ -2295,8 +2291,7 @@ function makeGorilla(fur = furMat, furLight = furLightMat, look = null) {
         bkBasis(bkDir, yaw, right, bkQ);
         if (poseQ && poseQ[side]) bkHQ.copy(poseQ[side]).multiply(bkOff[side]); else bkHQ.copy(bkQ);
         bkFD.set(0, right ? -1 : 1, 0).applyQuaternion(bkHQ);                  // which way the fingers point
-        const end = bkEnd.copy(p).addScaledVector(bkFD, (BK_HAND_FWD - 0.05) * S);   // the wrist stops where the hand starts
-        end.y += BK_HAND_UP * S;          // the forearm ends at the wrist
+        const end = bkEnd.copy(p).addScaledVector(bkFD, -0.09 * S);          // the forearm ends at the wrist          // the forearm ends at the wrist
         const d = Math.max(end.distanceTo(shoulder), 0.05);
         bkDir.copy(end).sub(shoulder).normalize();
         const stretch = Math.max(1, d / (l1 + l2 - 0.002));
@@ -2313,16 +2308,15 @@ function makeGorilla(fur = furMat, furLight = furLightMat, look = null) {
         bk.up[side].position.copy(shoulder).addScaledVector(bkSeg, 0.5);
         bkBasis(bkSeg.normalize(), yaw, right, bkQ);
         bk.up[side].quaternion.copy(bkQ);
-        bk.up[side].scale.set(S, a1 * 1.32, S);
+        bk.up[side].scale.set(S, a1, S);
         // forearm
         bkSeg.copy(end).sub(bkElbow);
         bk.fore[side].position.copy(bkElbow).addScaledVector(bkSeg, 0.5);
         bkBasis(bkSeg.normalize(), yaw, right, bkQ);
         bk.fore[side].quaternion.copy(bkQ);
-        bk.fore[side].scale.set(S, a2 * 1.32, S);
+        bk.fore[side].scale.set(S, a2, S);
         bk.hand[side].quaternion.copy(bkHQ);
         bk.hand[side].scale.setScalar(1 / (HAND_RADIUS * (touching[side] ? 1.25 : 1)));
-        { const hk = 1 / (HAND_RADIUS * (touching[side] ? 1.25 : 1)); bk.hand[side].position.set(bkFD.x * BK_HAND_FWD * hk, BK_HAND_UP * hk + bkFD.y * BK_HAND_FWD * hk, bkFD.z * BK_HAND_FWD * hk); }     // hands sit a little higher, up where the controllers are
         // fingers: pointer finger = grip, thumb = A / X, last finger = trigger
         const ft = fingT[side], fc = fingC[side], fg = bk.fing[side], sg = right ? 1 : -1, kf = Math.min(1, dt * 18);
         for (let i = 0; i < 3; i++) fc[i] += (ft[i] - fc[i]) * kf;
@@ -5329,7 +5323,7 @@ function updateVisuals(presenting, dt) {
       if (!h.active) continue;
       pHand[h.side].copy(h.world);
       pTouch[h.side] = h.touching;
-      pQuat[h.side].copy(h.controller.quaternion);      // the pointing direction: fingers forward, thumb up
+      pQuat[h.side].copy(h.grip.quaternion);
       pFing[h.side][0] = btnVal(h.gamepad, 1); pFing[h.side][1] = btnVal(h.gamepad, 4); pFing[h.side][2] = btnVal(h.gamepad, 0);
     }
     player.setPose(pQuat, pFing);
