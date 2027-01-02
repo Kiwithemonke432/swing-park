@@ -2118,6 +2118,25 @@ function bkBasis(dir, yaw, right, q) {
   q.setFromRotationMatrix(bkM);
 }
 const bkInvisible = new THREE.MeshBasicMaterial({ visible: false });
+// Where a finger bends: the end of it that is next to the palm.
+const bk2Pivots = {};
+function bk2Pivot(key, right) {
+  if (!bk2Pivots[key]) {
+    const p = BK2[key].p;
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (let i = 0; i < p.length; i += 3) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); y0 = Math.min(y0, p[i + 1]); y1 = Math.max(y1, p[i + 1]); z0 = Math.min(z0, p[i + 2]); z1 = Math.max(z1, p[i + 2]); }
+    bk2Pivots[key] = new THREE.Vector3((x0 + x1) / 2, right ? y1 : y0, (z0 + z1) / 2);
+  }
+  return bk2Pivots[key];
+}
+// Turns the hand model (fingers along its y axis, thumb up its z axis) to sit on a VR controller.
+const bkOff = {};
+for (const side of ['left', 'right']) {
+  const r = side === 'right';
+  bkOff[side] = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
+    new THREE.Vector3(r ? -1 : 1, 0, 0), new THREE.Vector3(0, 0, r ? 1 : -1), new THREE.Vector3(0, 1, 0)));
+}
+const BK_CURL = { grip: 1.5, thumb: 1.1, trig: 1.5 };
 
 // A low-poly gorilla: head, floating torso, long arms, big fists.
 function makeGorilla(fur = furMat, furLight = furLightMat, look = null) {
@@ -2165,6 +2184,9 @@ function makeGorilla(fur = furMat, furLight = furLightMat, look = null) {
   }
   // Bunkey 2.0: built the first time someone uses it.
   let charIdx = 0, bk = null, visOn = true, visHead = true, visBody = true;
+  let poseQ = null;
+  const fingT = { left: [0, 0, 0], right: [0, 0, 0] }, fingC = { left: [0, 0, 0], right: [0, 0, 0] };
+  const bkHQ = new THREE.Quaternion(), bkFD = new THREE.Vector3();
   const bkQ = new THREE.Quaternion(), bkDir = new THREE.Vector3(), bkEnd = new THREE.Vector3(), bkPole = new THREE.Vector3(), bkElbow = new THREE.Vector3(), bkSeg = new THREE.Vector3();
   function buildBk() {
     const mk = (tex, color) => new THREE.MeshLambertMaterial({ color: 0xffffff, map: bk2Tex(tex) });
@@ -2182,9 +2204,21 @@ function makeGorilla(fur = furMat, furLight = furLightMat, look = null) {
       bk.up[side] = mesh('UpperArm' + L, mats.fur, scene);
       bk.fore[side] = mesh('ForeArm' + L, mats.fur, scene);
       const hg = new THREE.Group();
-      mesh('Hand' + L, mats.fur, hg); mesh('Finger' + L, mats.fur, hg); mesh('Finger' + L + '001', mats.fur, hg); mesh('Thumb' + L, mats.fur, hg);
+      mesh('Hand' + L, mats.fur, hg);
+      // each finger hangs from a pivot at its knuckle so it can curl
+      const fing = {};
+      for (const [name, key] of [['trig', 'Finger' + L], ['grip', 'Finger' + L + '001'], ['thumb', 'Thumb' + L]]) {
+        const pv = new THREE.Group();
+        pv.position.copy(bk2Pivot(key, side === 'right'));
+        hg.add(pv);
+        const m = mesh(key, mats.fur, pv);
+        m.position.copy(pv.position).negate();
+        fing[name] = pv;
+      }
       fists[side].add(hg);
       bk.hand[side] = hg;
+      bk.fing = bk.fing || {};
+      bk.fing[side] = fing;
     }
   }
   function applyVis() {
@@ -2200,6 +2234,10 @@ function makeGorilla(fur = furMat, furLight = furLightMat, look = null) {
     if (bk) { bk.headB.visible = b; bk.torsoB.visible = b; }
     hatHolder.scale.setScalar(b ? 1.5 : 1);
     hatHolder.position.y = b ? 0.05 : 0;
+  }
+  function setPose(q, f) {
+    poseQ = q;
+    if (f) for (const side of ['left', 'right']) for (let i = 0; i < 3; i++) fingT[side][i] = f[side][i];
   }
   function setChar(i) {
     i = i === 1 && !(look && look.legs) ? 1 : 0;
@@ -2245,12 +2283,15 @@ function makeGorilla(fur = furMat, furLight = furLightMat, look = null) {
         // Bunkey 2.0 keeps the exact arm and hand shapes from the model. The elbow bends to reach your hand.
         const Lt = side === 'left' ? 'L' : 'R';
         const l1 = BK2['UpperArm' + Lt].L * 0.25 * S, l2 = BK2['ForeArm' + Lt].L * 0.25 * S;
-        shoulder.copy(torso.position).addScaledVector(sideDir, 0.05 * S);
-        shoulder.y += 0.18 * S;
-        bkDir.copy(p).sub(shoulder);
-        const reach = bkDir.length();
-        bkDir.normalize();
-        const end = bkEnd.copy(p).addScaledVector(bkDir, -0.09 * S);          // the forearm ends at the wrist
+        shoulder.copy(torso.position).addScaledVector(sideDir, 0.2 * S);
+        shoulder.y += 0.2 * S;
+        const right = side === 'right';
+        // the hand turns with your controller (or follows the arm if there is no controller)
+        bkDir.copy(p).sub(shoulder).normalize();
+        bkBasis(bkDir, yaw, right, bkQ);
+        if (poseQ && poseQ[side]) bkHQ.copy(poseQ[side]).multiply(bkOff[side]); else bkHQ.copy(bkQ);
+        bkFD.set(0, right ? -1 : 1, 0).applyQuaternion(bkHQ);                  // which way the fingers point
+        const end = bkEnd.copy(p).addScaledVector(bkFD, -0.09 * S);          // the forearm ends at the wrist
         const d = Math.max(end.distanceTo(shoulder), 0.05);
         bkDir.copy(end).sub(shoulder).normalize();
         const stretch = Math.max(1, d / (l1 + l2 - 0.002));
@@ -2262,7 +2303,6 @@ function makeGorilla(fur = furMat, furLight = furLightMat, look = null) {
         if (bkPole.lengthSq() < 1e-6) bkPole.copy(sideDir);
         bkPole.normalize();
         bkElbow.copy(shoulder).addScaledVector(bkDir, along).addScaledVector(bkPole, hgt);
-        const right = side === 'right';
         // upper arm
         bkSeg.copy(bkElbow).sub(shoulder);
         bk.up[side].position.copy(shoulder).addScaledVector(bkSeg, 0.5);
@@ -2275,8 +2315,14 @@ function makeGorilla(fur = furMat, furLight = furLightMat, look = null) {
         bkBasis(bkSeg.normalize(), yaw, right, bkQ);
         bk.fore[side].quaternion.copy(bkQ);
         bk.fore[side].scale.set(S, a2, S);
-        bk.hand[side].quaternion.copy(bkQ);
+        bk.hand[side].quaternion.copy(bkHQ);
         bk.hand[side].scale.setScalar(1 / (HAND_RADIUS * (touching[side] ? 1.25 : 1)));
+        // fingers: pointer finger = grip, thumb = A / X, last finger = trigger
+        const ft = fingT[side], fc = fingC[side], fg = bk.fing[side], sg = right ? 1 : -1, kf = Math.min(1, dt * 18);
+        for (let i = 0; i < 3; i++) fc[i] += (ft[i] - fc[i]) * kf;
+        fg.grip.rotation.z = sg * fc[0] * BK_CURL.grip;
+        fg.thumb.rotation.z = sg * fc[1] * BK_CURL.thumb;
+        fg.trig.rotation.z = sg * fc[2] * BK_CURL.trig;
       } else {
         arms[side].position.copy(shoulder).addScaledVector(dir, 0.5);
         arms[side].scale.set(0.055 * S, Math.max(len, 0.001), 0.055 * S);
@@ -2338,7 +2384,7 @@ function makeGorilla(fur = furMat, furLight = furLightMat, look = null) {
     if (it && it.build) itemHolder.add(it.build());
   }
 
-  return { update, setVisible, remove, setHat, setItem, setAim, setItemSide, setScale, setChar };
+  return { update, setVisible, remove, setHat, setItem, setAim, setItemSide, setScale, setChar, setPose };
 }
 
 const player = makeGorilla();   // your own body (its head stays hidden so it never blocks your view)
@@ -5255,6 +5301,10 @@ function step(dt) {
 const pHand = { left: new THREE.Vector3(), right: new THREE.Vector3() };
 const bHand = { left: new THREE.Vector3(), right: new THREE.Vector3() };
 const pTouch = { left: false, right: false };
+const pQuat = { left: new THREE.Quaternion(), right: new THREE.Quaternion() };
+const pFing = { left: [0, 0, 0], right: [0, 0, 0] };     // grip, thumb button, trigger (0 to 1)
+const bFing = { left: [0, 0, 0], right: [0, 0, 0] };
+const btnVal = (g, i) => { const b = g && g.buttons && g.buttons[i]; return b ? (b.pressed ? 1 : b.value || 0) : 0; };
 const noTouch = { left: false, right: false };
 const headPos = new THREE.Vector3(), fwd = new THREE.Vector3();
 const myAim = new THREE.Vector3(0, 0, -1), buddyAim = new THREE.Vector3(0, 0, -1);
@@ -5273,7 +5323,12 @@ function updateVisuals(presenting, dt) {
       if (!h.active) continue;
       pHand[h.side].copy(h.world);
       pTouch[h.side] = h.touching;
+      pQuat[h.side].copy(h.grip.quaternion);
+      pFing[h.side][0] = btnVal(h.gamepad, 1); pFing[h.side][1] = btnVal(h.gamepad, 4); pFing[h.side][2] = btnVal(h.gamepad, 0);
     }
+    player.setPose(pQuat, pFing);
+    bFing.left = pFing.right; bFing.right = pFing.left;
+    buddy.setPose(null, bFing); storeBuddy.setPose(null, bFing); modBuddy.setPose(null, bFing);
     const rh = hands.find((h) => h.side === 'right' && h.active);
     myAim.copy(rh ? rh.aim : fwd).normalize();
     buddyAim.set(myAim.x, myAim.y, -myAim.z);
@@ -5421,6 +5476,8 @@ function addRemote(id) {
     touch: { left: false, right: false },
     tHead: new THREE.Vector3(), tFwd: new THREE.Vector3(0, 0, 1),
     tHands: { left: new THREE.Vector3(), right: new THREE.Vector3() },
+    tq: { left: new THREE.Quaternion(), right: new THREE.Quaternion() }, rq: { left: new THREE.Quaternion(), right: new THREE.Quaternion() }, hasQ: false,
+    fing: { left: [0, 0, 0], right: [0, 0, 0] }, fingMir: { left: [0, 0, 0], right: [0, 0, 0] },
   };
   setRemoteColor(r, info.color);
   setRemoteHat(r, info.hat | 0, info.face | 0, info.shirt | 0);
@@ -5838,6 +5895,8 @@ function mirrorRemotes(dt) {
     if (r.mirHat !== r.hat || r.mirFace !== r.face || r.mirShirt !== r.shirt) { r.mir.setHat(r.hat, r.face, r.shirt); r.mirHat = r.hat; r.mirFace = r.face; r.mirShirt = r.shirt; }
     if (r.mirItem !== r.item) { r.mir.setItem(r.item); r.mirItem = r.item; }
     r.mir.setChar(r.ch | 0);
+    r.fingMir.left = r.fing.right; r.fingMir.right = r.fing.left;
+    r.mir.setPose(null, r.fingMir);
     const P = m.perp, L = m.lat;
     // Reflect a point: the distance behind the glass equals the distance in front of it.
     const refl = (src, out) => { out.copy(src); out[P] = 2 * m.c - src[P]; return out; };
@@ -6228,6 +6287,13 @@ function onNetMessage(m) {
     if (Array.isArray(m.ar)) { r.aim.fromArray(m.ar); if (r.aim.lengthSq() > 0.01) r.aim.normalize(); else r.aim.set(0, 0, -1); }
     r.touch.left = !!m.tl;
     r.touch.right = !!m.tr;
+    if (Array.isArray(m.lq) && Array.isArray(m.rq)) {
+      r.tq.left.fromArray(m.lq); r.tq.right.fromArray(m.rq);
+      if (!r.hasQ) { r.hasQ = true; r.rq.left.copy(r.tq.left); r.rq.right.copy(r.tq.right); }
+      const fl = m.fl | 0, fr = m.fr | 0;
+      r.fing.left[0] = Math.floor(fl / 100) / 9; r.fing.left[1] = Math.floor(fl / 10) % 10 / 9; r.fing.left[2] = fl % 10 / 9;
+      r.fing.right[0] = Math.floor(fr / 100) / 9; r.fing.right[1] = Math.floor(fr / 10) % 10 / 9; r.fing.right[2] = fr % 10 / 9;
+    } else r.hasQ = false;
     r.mon = !!m.mn;
     if ((m.ch | 0) !== (r.ch | 0)) { r.ch = m.ch | 0; r.gorilla.setChar(r.ch); }
     r.lz = !!m.lz;
@@ -6514,6 +6580,8 @@ function updateVoice(dt) {
 }
 
 const toArr = (v) => [v.x, v.y, v.z];
+const quatArr = (q) => [+q.x.toFixed(3), +q.y.toFixed(3), +q.z.toFixed(3), +q.w.toFixed(3)];
+const packFing = (a) => Math.round(a[0] * 9) * 100 + Math.round(a[1] * 9) * 10 + Math.round(a[2] * 9);
 const q = new THREE.Vector3();
 
 // Runs every frame: send your pose, and move the other gorillas toward theirs.
@@ -6526,6 +6594,7 @@ function netTick(dt, presenting) {
         t: 'p', a: current.id, c: colorIndex, hat: hatIndex, fc: faceIndex, sh: shirtIndex, item: itemIndex,
         h: toArr(headPos), f: toArr(fwd), l: toArr(pHand.left), r: toArr(pHand.right),
         tl: pTouch.left, tr: pTouch.right, ar: toArr(myAim), tt: myTitle(), ch: charIndex, mn: monsterOn ? 1 : 0, lz: laserFiring ? 1 : 0,
+        ...(charIndex === 1 ? { lq: quatArr(pQuat.left), rq: quatArr(pQuat.right), fl: packFing(pFing.left), fr: packFing(pFing.right) } : {}),
       }));
     }
   }
@@ -6550,6 +6619,8 @@ function netTick(dt, presenting) {
       r.monG.update(r.head, q, r.hands, r.touch, dt);
     } else {
       r.gorilla.setAim(r.aim);
+      if (r.hasQ) { r.rq.left.slerp(r.tq.left, k); r.rq.right.slerp(r.tq.right, k); }
+      r.gorilla.setPose(r.hasQ ? r.rq : null, r.fing);
       r.gorilla.update(r.head, q, r.hands, r.touch, dt);
     }
     const extra = mon ? 0.5 : 0;
