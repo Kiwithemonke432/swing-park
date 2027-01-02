@@ -2136,6 +2136,7 @@ for (const side of ['left', 'right']) {
   bkOff[side] = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
     new THREE.Vector3(r ? -1 : 1, 0, 0), new THREE.Vector3(0, 0, r ? 1 : -1), new THREE.Vector3(0, 1, 0)));
 }
+const BK_HAND_UP = 0.1;     // how far (in metres) Bunkey 2.0 hands are raised
 const BK_CURL = { grip: 1.5, thumb: 1.1, trig: 1.5 };
 
 // A low-poly gorilla: head, floating torso, long arms, big fists.
@@ -2291,7 +2292,8 @@ function makeGorilla(fur = furMat, furLight = furLightMat, look = null) {
         bkBasis(bkDir, yaw, right, bkQ);
         if (poseQ && poseQ[side]) bkHQ.copy(poseQ[side]).multiply(bkOff[side]); else bkHQ.copy(bkQ);
         bkFD.set(0, right ? -1 : 1, 0).applyQuaternion(bkHQ);                  // which way the fingers point
-        const end = bkEnd.copy(p).addScaledVector(bkFD, -0.05 * S);          // the forearm ends at the wrist
+        const end = bkEnd.copy(p).addScaledVector(bkFD, -0.05 * S);
+        end.y += BK_HAND_UP * S;          // the forearm ends at the wrist
         const d = Math.max(end.distanceTo(shoulder), 0.05);
         bkDir.copy(end).sub(shoulder).normalize();
         const stretch = Math.max(1, d / (l1 + l2 - 0.002));
@@ -2317,6 +2319,7 @@ function makeGorilla(fur = furMat, furLight = furLightMat, look = null) {
         bk.fore[side].scale.set(S, a2 * 1.32, S);
         bk.hand[side].quaternion.copy(bkHQ);
         bk.hand[side].scale.setScalar(1 / (HAND_RADIUS * (touching[side] ? 1.25 : 1)));
+        bk.hand[side].position.set(0, BK_HAND_UP / (HAND_RADIUS * (touching[side] ? 1.25 : 1)), 0);     // hands sit a little higher, up where the controllers are
         // fingers: pointer finger = grip, thumb = A / X, last finger = trigger
         const ft = fingT[side], fc = fingC[side], fg = bk.fing[side], sg = right ? 1 : -1, kf = Math.min(1, dt * 18);
         for (let i = 0; i < 3; i++) fc[i] += (ft[i] - fc[i]) * kf;
