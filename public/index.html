@@ -5323,7 +5323,7 @@ function updateVisuals(presenting, dt) {
       if (!h.active) continue;
       pHand[h.side].copy(h.world);
       pTouch[h.side] = h.touching;
-      pQuat[h.side].copy(h.grip.quaternion);
+      pQuat[h.side].copy(h.controller.quaternion);      // the pointing direction: fingers forward, thumb up
       pFing[h.side][0] = btnVal(h.gamepad, 1); pFing[h.side][1] = btnVal(h.gamepad, 4); pFing[h.side][2] = btnVal(h.gamepad, 0);
     }
     player.setPose(pQuat, pFing);
